@@ -559,6 +559,7 @@ function doWish(count) {
 
 let animResults = [];
 let animIndex = 0;
+let animRevealIndex = 0;
 let animInSplash = false;
 
 function starCount(record) {
@@ -569,7 +570,11 @@ function starCount(record) {
 
 function startReveal(results) {
   animResults = results;
-  animIndex = 0;
+  animRevealIndex = results.reduce(
+    (best, record, index) => (starCount(record) > starCount(results[best]) ? index : best),
+    0,
+  );
+  animIndex = animRevealIndex;
   animInSplash = false;
   if (!results.length) {
     showResults(results);
@@ -594,7 +599,7 @@ function startReveal(results) {
   const finish = () => {
     if (settled) return;
     settled = true;
-    showSplash(0);
+    showSplash(animRevealIndex);
   };
   fetch("./anim/manifest.json", { cache: "no-store" })
     .then((res) => (res.ok ? res.json() : { videos: [] }))
@@ -656,11 +661,10 @@ function finishReveal() {
 
 function advanceReveal() {
   if (!animInSplash) {
-    showSplash(0);
+    showSplash(animRevealIndex);
     return;
   }
-  if (animIndex < animResults.length - 1) showSplash(animIndex + 1);
-  else finishReveal();
+  finishReveal();
 }
 
 function showResults(results) {
@@ -1161,3 +1165,4 @@ async function init() {
 
 window.__wishroll = { state, doWish, openWish, openInventory, openInspect, renderBanners, finishReveal };
 init();
+

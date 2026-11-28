@@ -878,8 +878,11 @@ function openCase() {
   void el.reel.offsetWidth;
 
   const windowWidth = el.reel.parentElement.clientWidth;
-  const targetCenter = REEL_WINNER * CARD_STEP + 170;
-  const jitter = (Math.random() - 0.5) * 52;
+  const winnerEl = el.reel.querySelector(`.reel-item[data-index="${REEL_WINNER}"]`);
+  const targetCenter = winnerEl
+    ? winnerEl.offsetLeft + winnerEl.offsetWidth / 2
+    : REEL_WINNER * CARD_STEP + 170;
+  const jitter = 0;
   const targetX = windowWidth / 2 - targetCenter + jitter;
 
   window.setTimeout(() => {

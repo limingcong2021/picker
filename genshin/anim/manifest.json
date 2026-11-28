@@ -1,0 +1,10 @@
+{
+  "videos": [
+    "3star-single.mp4",
+    "4star-single.mp4",
+    "4star-multi.mp4",
+    "5star-single.mp4",
+    "5star-multi.mp4"
+  ],
+  "note": "来自 6DDUU6/genshin-impact-picker 的 static/videos；放入对应文件后自动启用原版流星视频。"
+}

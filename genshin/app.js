@@ -1,0 +1,1163 @@
+import {
+  QUALITIES,
+  defaultPeople,
+  formatTime,
+  makePerson,
+  makeRecord,
+  normalizePerson,
+  peopleFromRoster,
+  personTone,
+  qualityFor,
+} from "./data.js";
+import { StageViewer } from "./viewer.js";
+
+const STORAGE_KEY = "rollcall-genshin:v1";
+const MAX_PEOPLE = 2000;
+const MAX_HISTORY = 300;
+
+const SPECIAL_DEFAULTS = {
+  enabled: true,
+  name: "罕见的特殊物品",
+  label: "特殊",
+  short: "★",
+  chance: 0.001,
+  image: "./img/special-rare.svg",
+  color: "#e8c75a",
+  glow: "rgba(232, 199, 90, 0.4)",
+  desc: "极低概率出现的特殊物品。具体内容暂未揭示，先收入库存。",
+};
+
+const GITHUB_DEFAULTS = {
+  owner: "",
+  repo: "",
+  branch: "main",
+  dir: "photos",
+  proxyBase: "/api/github/",
+  preferred: "",
+  probePath: "README.md",
+  mirrors: [
+    { name: "proxy", template: "{proxyBase}{path}" },
+    { name: "raw", template: "https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{path}" },
+    { name: "jsdelivr", template: "https://cdn.jsdelivr.net/gh/{owner}/{repo}@{branch}/{path}" },
+    { name: "ghproxy", template: "https://ghproxy.net/https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{path}" },
+    { name: "gitmirror", template: "https://raw.gitmirror.com/{owner}/{repo}/{branch}/{path}" },
+  ],
+};
+
+const $ = (selector) => document.querySelector(selector);
+const pad = (value) => String(value).padStart(2, "0");
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function initials(name) {
+  return [...String(name || "?")].slice(0, 2).join("");
+}
+
+function classLabel(cls) {
+  return cls ? `${cls}班` : "全年级";
+}
+
+const el = {
+  loadingScreen: $("#loadingScreen"),
+  loadingFill: $("#loadingFill"),
+  loadingText: $("#loadingText"),
+  loadingCards: $("#loadingCards"),
+  loadingIconsFill: $("#loadingIconsFill"),
+  loadingPercent: $("#loadingPercent"),
+  bannerScreen: $("#bannerScreen"),
+  wishScreen: $("#wishScreen"),
+  resultScreen: $("#resultScreen"),
+  inventoryScreen: $("#inventoryScreen"),
+  inspectScreen: $("#inspectScreen"),
+  bannerGrid: $("#bannerGrid"),
+  pitySummary: $("#pitySummary"),
+  inventoryCount: $("#inventoryCount"),
+  wishKicker: $("#wishKicker"),
+  wishTitle: $("#wishTitle"),
+  wishSub: $("#wishSub"),
+  wishBannerTitle: $("#wishBannerTitle"),
+  wishPoolSelect: $("#wishPoolSelect"),
+  wishFeatured: $("#wishFeatured"),
+  wishPoolMeta: $("#wishPoolMeta"),
+  pity5Label: $("#pity5Label"),
+  pity4Label: $("#pity4Label"),
+  resultGrid: $("#resultGrid"),
+  resultSub: $("#resultSub"),
+  wishAnimation: $("#wishAnimation"),
+  meteorVideo: $("#meteorVideo"),
+  animSplash: $("#animSplash"),
+  animOrbs: $("#animOrbs"),
+  animFrame: $("#animFrame"),
+  animFallback: $("#animFallback"),
+  animArt: $("#animArt"),
+  animName: $("#animName"),
+  animStars: $("#animStars"),
+  animSub: $("#animSub"),
+  btnAnimSkip: $("#btnAnimSkip"),
+  inventoryGrid: $("#inventoryGrid"),
+  inventoryEmpty: $("#inventoryEmpty"),
+  inventoryTotal: $("#inventoryTotal"),
+  inventoryTabs: $("#inventoryTabs"),
+  inspectKicker: $("#inspectKicker"),
+  inspectName: $("#inspectName"),
+  inspectTone: $("#inspectTone"),
+  inspectProgress: $("#inspectProgress"),
+  inspectBar: $("#inspectBar"),
+  inspectDesc: $("#inspectDesc"),
+  inspectPrev: $("#btnInspectPrev"),
+  inspectNext: $("#btnInspectNext"),
+  inspectPrevName: $("#inspectPrevName"),
+  inspectNextName: $("#inspectNextName"),
+  cardCanvas: $("#cardCanvas"),
+  rosterModal: $("#rosterModal"),
+  peopleEditor: $("#peopleEditor"),
+  editorCount: $("#editorCount"),
+  bulkPhotos: $("#bulkPhotos"),
+  photoBase: $("#photoBase"),
+  photoPattern: $("#photoPattern"),
+  githubOwner: $("#githubOwner"),
+  githubRepo: $("#githubRepo"),
+  githubBranch: $("#githubBranch"),
+  githubDir: $("#githubDir"),
+  githubProbe: $("#githubProbe"),
+  githubProxy: $("#githubProxy"),
+  mirrorStatus: $("#mirrorStatus"),
+  specialEnabled: $("#specialEnabled"),
+  specialName: $("#specialName"),
+  specialChance: $("#specialChance"),
+  specialImage: $("#specialImage"),
+  specialDesc: $("#specialDesc"),
+  toast: $("#toast"),
+};
+
+const defaultState = () => ({
+  people: [],
+  config: {
+    photoBase: "",
+    photoPattern: "{class}/{name}.jpg",
+    photoVariants: [],
+    grade: "",
+    rates: { five: 0.006, four: 0.051 },
+    pity: { five: 90, four: 10 },
+    github: {},
+    specialItem: {},
+  },
+  bannerId: "grade",
+  pity: { five: 0, four: 0 },
+  wishCount: 0,
+  history: [],
+  inventoryFilter: "all",
+  sound: true,
+});
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return defaultState();
+    const parsed = JSON.parse(raw);
+    const base = defaultState();
+    return {
+      ...base,
+      ...parsed,
+      config: { ...base.config, ...(parsed.config || {}) },
+      pity: { ...base.pity, ...(parsed.pity || {}) },
+      history: Array.isArray(parsed.history) ? parsed.history : [],
+    };
+  } catch {
+    return defaultState();
+  }
+}
+
+const state = loadState();
+
+function save() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    toast("本地存储已满，照片可能太多");
+  }
+}
+
+function toast(message) {
+  el.toast.textContent = message;
+  el.toast.classList.add("on");
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => el.toast.classList.remove("on"), 2100);
+}
+
+/* ------------------------------------------------------------------ config */
+
+function specialConfig() {
+  return { ...SPECIAL_DEFAULTS, ...(state.config.specialItem || {}) };
+}
+
+function githubConfig() {
+  const saved = state.config.github || {};
+  return {
+    ...GITHUB_DEFAULTS,
+    ...saved,
+    mirrors: Array.isArray(saved.mirrors) && saved.mirrors.length ? saved.mirrors : GITHUB_DEFAULTS.mirrors,
+  };
+}
+
+async function loadConfig() {
+  try {
+    const res = await fetch("./config.json", { cache: "no-store" });
+    if (!res.ok) return;
+    const config = await res.json();
+    state.config = {
+      ...state.config,
+      photoBase: state.config.photoBase || config.photoBase || "",
+      photoPattern: state.config.photoPattern || config.photoPattern || "{class}/{name}.jpg",
+      photoVariants: Array.isArray(state.config.photoVariants) && state.config.photoVariants.length
+        ? state.config.photoVariants
+        : Array.isArray(config.photoVariants)
+          ? config.photoVariants
+          : [],
+      grade: state.config.grade || config.grade || "",
+      rates: { ...{ five: 0.006, four: 0.051 }, ...(config.rates || {}) },
+      pity: { ...{ five: 90, four: 10 }, ...(config.pity || {}) },
+      github: { ...(config.github || {}), ...(state.config.github || {}) },
+      specialItem: { ...(config.specialItem || {}), ...(state.config.specialItem || {}) },
+    };
+  } catch {
+    // optional
+  }
+}
+
+async function loadRoster() {
+  try {
+    const res = await fetch("./data/roster.json", { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const roster = await res.json();
+    const people = peopleFromRoster(roster);
+    if (people.length) state.people = people;
+  } catch (err) {
+    console.warn("roster.json load failed", err);
+  }
+  if (!state.people.length) state.people = defaultPeople();
+}
+
+function gradeName() {
+  return state.config.grade || "高2029届高一";
+}
+
+function availableClasses() {
+  return [...new Set(state.people.map((person) => String(person.class || "")).filter(Boolean))].sort(
+    (a, b) => Number(a) - Number(b),
+  );
+}
+
+/* ------------------------------------------------------------------ photos */
+
+function fillPattern(person, pattern) {
+  return String(pattern || state.config.photoPattern || "{class}/{name}.jpg")
+    .replaceAll("{grade}", person.grade || gradeName())
+    .replaceAll("{class}", person.class || "")
+    .replaceAll("{name}", person.name || "")
+    .replaceAll("{no}", person.no || "")
+    .replace(/^\/+/, "");
+}
+
+function buildPhotoUrl(person, pattern, base = state.config.photoBase) {
+  const finalBase = String(base || "").trim();
+  if (!finalBase) return "";
+  const path = fillPattern(person, pattern);
+  return encodeURI(finalBase.endsWith("/") ? `${finalBase}${path}` : `${finalBase}/${path}`);
+}
+
+function mirrorUrl(template, path) {
+  const github = githubConfig();
+  return String(template)
+    .replaceAll("{proxyBase}", github.proxyBase || "/api/github/")
+    .replaceAll("{owner}", github.owner || "")
+    .replaceAll("{repo}", github.repo || "")
+    .replaceAll("{branch}", github.branch || "main")
+    .replaceAll("{dir}", github.dir || "")
+    .replaceAll("{path}", path);
+}
+
+function resolvePhotoCandidates(person, quality = "three") {
+  const candidates = [];
+  if (person?.photos?.[quality]) return [person.photos[quality]];
+  let pattern = state.config.photoPattern;
+  let manualBase = state.config.photoBase;
+  if (quality && quality !== "three" && Array.isArray(state.config.photoVariants)) {
+    const variant = state.config.photoVariants.find((entry) => entry.quality === quality);
+    if (variant) {
+      pattern = variant.pattern;
+      manualBase = variant.base || state.config.photoBase;
+    }
+  }
+  if (person?.photo) candidates.push(person.photo);
+  if (manualBase) {
+    const url = buildPhotoUrl(person, pattern, manualBase);
+    if (url) candidates.push(url);
+  }
+  const github = githubConfig();
+  if (github.owner && github.repo) {
+    const path = [github.dir, fillPattern(person, pattern)].filter(Boolean).join("/");
+    const available = github.mirrors.map((mirror) => ({
+      name: mirror.name,
+      url: mirrorUrl(mirror.template, path),
+    }));
+    available.sort((a, b) => {
+      if (a.name === github.preferred) return -1;
+      if (b.name === github.preferred) return 1;
+      return 0;
+    });
+    for (const mirror of available) candidates.push(mirror.url);
+  }
+  return [...new Set(candidates.filter(Boolean))];
+}
+
+window.__photoFallback = (img) => {
+  let rest = [];
+  try {
+    rest = JSON.parse(img.dataset.fallbacks || "[]");
+  } catch {
+    rest = [];
+  }
+  const next = rest.shift();
+  if (next) {
+    img.dataset.fallbacks = JSON.stringify(rest);
+    img.src = next;
+  } else {
+    img.style.visibility = "hidden";
+  }
+};
+
+function photoMarkup(person, className = "photo", quality = "three") {
+  const candidates = resolvePhotoCandidates(person, quality);
+  const src = candidates[0] || "";
+  if (!src) return `<span class="fallback">${escapeHtml(initials(person.name))}</span>`;
+  return `<img class="${className}" src="${escapeHtml(src)}" data-fallbacks="${escapeHtml(JSON.stringify(candidates.slice(1)))}" alt="" onerror="window.__photoFallback(this)" />`;
+}
+
+async function probeMirror(url) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7000);
+  try {
+    const res = await fetch(url, { method: "HEAD", cache: "no-store", signal: controller.signal });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function detectGithubMirrors(silent = false) {
+  const github = githubConfig();
+  if (!github.owner || !github.repo) {
+    if (!silent) toast("先填写 GitHub Owner 和 Repo");
+    return [];
+  }
+  const person = state.people.find((p) => String(p.class) === "1") || state.people[0];
+  if (!person) {
+    if (!silent) toast("名单为空，无法检测");
+    return [];
+  }
+  const path = github.probePath
+    ? String(github.probePath).replace(/^\/+/, "")
+    : [github.dir, fillPattern(person, state.config.photoPattern)].filter(Boolean).join("/");
+  const results = [];
+  for (const mirror of github.mirrors) {
+    results.push({ name: mirror.name, ok: await probeMirror(mirrorUrl(mirror.template, path)) });
+  }
+  const firstOk = results.find((item) => item.ok);
+  if (firstOk) {
+    state.config.github = { ...github, preferred: firstOk.name };
+    save();
+  }
+  if (el.mirrorStatus) {
+    el.mirrorStatus.innerHTML = results
+      .map((item) => `<span class="${item.ok ? "ok" : "fail"}">${item.ok ? "✓" : "✕"} ${escapeHtml(item.name)}</span>`)
+      .join(" &nbsp; ");
+  }
+  if (!silent) toast(firstOk ? `镜像源可用：${firstOk.name}` : "没有检测到可用镜像源");
+  return results;
+}
+
+/* ------------------------------------------------------------------ banners */
+
+function bannerList() {
+  return [
+    { id: "grade", label: `${gradeName()}祈愿`, short: "年级祈愿", scope: "grade", class: "", sub: "全部班级" },
+    ...availableClasses().map((cls) => ({
+      id: `class-${cls}`,
+      label: `${classLabel(cls)}祈愿`,
+      short: `${classLabel(cls)}祈愿`,
+      scope: "class",
+      class: cls,
+      sub: `${classLabel(cls)}限定`,
+    })),
+  ];
+}
+
+function currentBanner() {
+  const list = bannerList();
+  return list.find((entry) => entry.id === state.bannerId) || list[0];
+}
+
+function bannerPeople(banner = currentBanner()) {
+  if (!banner || banner.scope === "grade") return state.people;
+  return state.people.filter((person) => String(person.class) === String(banner.class));
+}
+
+function renderBanners() {
+  const list = bannerList();
+  if (!list.some((entry) => entry.id === state.bannerId)) state.bannerId = list[0].id;
+  el.bannerGrid.innerHTML = list
+    .map((banner) => {
+      const people = bannerPeople(banner);
+      const avatars = people.slice(0, 3).map((person) => photoMarkup(person, "banner-avatar", "three")).join("");
+      return `<button class="banner-card${banner.scope === "grade" ? " featured" : ""}" data-banner="${escapeHtml(banner.id)}">
+        <div class="b-kicker">${banner.scope === "grade" ? "★ 年级限定" : "班级限定"}</div>
+        <div class="b-title">${escapeHtml(banner.short)}</div>
+        <div class="b-sub">${escapeHtml(banner.sub)}</div>
+        <div class="b-meta"><span>${people.length} 人</span><span>祈愿池</span></div>
+        <div class="banner-avatars">${avatars}</div>
+      </button>`;
+    })
+    .join("");
+  el.inventoryCount.textContent = String(state.history.length);
+  if (el.wishPoolSelect) {
+    el.wishPoolSelect.innerHTML = list
+      .map((banner) => `<option value="${escapeHtml(banner.id)}">${escapeHtml(banner.short)} · ${bannerPeople(banner).length} 人</option>`)
+      .join("");
+    el.wishPoolSelect.value = state.bannerId;
+  }
+  renderPity();
+}
+
+function renderPity() {
+  const fiveMax = state.config.pity?.five || 90;
+  const fourMax = state.config.pity?.four || 10;
+  el.pitySummary.textContent = `5★ 保底 ${state.pity.five}/${fiveMax} · 4★ 保底 ${state.pity.four}/${fourMax}`;
+  el.pity5Label.textContent = `${state.pity.five}/${fiveMax}`;
+  el.pity4Label.textContent = `${state.pity.four}/${fourMax}`;
+}
+
+/* ------------------------------------------------------------------ wish */
+
+function showScreen(target) {
+  for (const screen of [el.bannerScreen, el.wishScreen, el.resultScreen, el.inventoryScreen, el.inspectScreen]) {
+    screen.classList.add("hidden");
+  }
+  target.classList.remove("hidden");
+}
+
+function openWish(bannerId) {
+  if (bannerId) state.bannerId = bannerId;
+  save();
+  const banner = currentBanner();
+  el.wishKicker.textContent = banner.scope === "grade" ? "LIMITED WISH / GRADE" : "LIMITED WISH / CLASS";
+  el.wishTitle.textContent = banner.short;
+  el.wishSub.textContent = `${gradeName()} · ${banner.sub}`;
+  el.wishBannerTitle.textContent = banner.short;
+  el.wishPoolMeta.textContent = `本期 ${bannerPeople(banner).length} 人`;
+  if (el.wishPoolSelect) el.wishPoolSelect.value = banner.id;
+  el.wishFeatured.innerHTML = bannerPeople(banner)
+    .slice(0, 2)
+    .map((person) => `<div class="featured-card">${photoMarkup(person, "featured-photo", "three")}<span>${escapeHtml(person.name)}</span></div>`)
+    .join("");
+  renderPity();
+  showScreen(el.wishScreen);
+}
+
+function rollQuality() {
+  const rates = state.config.rates || { five: 0.006, four: 0.051 };
+  const pity = state.config.pity || { five: 90, four: 10 };
+  state.pity.five += 1;
+  state.pity.four += 1;
+  let key = "three";
+  if (state.pity.five >= pity.five || Math.random() < Number(rates.five)) key = "five";
+  else if (state.pity.four >= pity.four || Math.random() < Number(rates.four)) key = "four";
+  if (key === "five") {
+    state.pity.five = 0;
+    state.pity.four = 0;
+  } else if (key === "four") {
+    state.pity.four = 0;
+  }
+  return qualityFor(key);
+}
+
+function makeSpecialRecord(banner) {
+  const special = specialConfig();
+  return {
+    id: `${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`,
+    type: "special",
+    name: special.name,
+    class: "",
+    grade: "",
+    no: "",
+    photo: special.image,
+    photoCandidates: [special.image],
+    color: special.color,
+    quality: "special",
+    qualityLabel: special.label,
+    qualityShort: special.short,
+    tone: "special",
+    toneColor: special.color,
+    toneGlow: special.glow,
+    toneLabel: special.label,
+    desc: special.desc,
+    at: Date.now(),
+    bannerId: banner.id,
+    bannerLabel: banner.label,
+    isNew: true,
+  };
+}
+
+function wishOnce(banner) {
+  const special = specialConfig();
+  if (special.enabled && Math.random() < Number(special.chance || 0)) return makeSpecialRecord(banner);
+  const people = bannerPeople(banner);
+  if (!people.length) return null;
+  const person = people[Math.floor(Math.random() * people.length)];
+  const quality = rollQuality();
+  const candidates = resolvePhotoCandidates(person, quality.key);
+  return makeRecord(person, state.wishCount + 1, {
+    quality,
+    bannerId: banner.id,
+    bannerLabel: banner.label,
+    photo: candidates[0] || "",
+    photoCandidates: candidates,
+    isNew: true,
+  });
+}
+
+function doWish(count) {
+  const banner = currentBanner();
+  if (!bannerPeople(banner).length) {
+    toast("这个祈愿池没有人物");
+    return;
+  }
+  const results = [];
+  for (let i = 0; i < count; i += 1) {
+    const record = wishOnce(banner);
+    if (record) results.push(record);
+  }
+  state.wishCount += 1;
+  state.history.forEach((item) => {
+    item.isNew = false;
+  });
+  state.history.unshift(...results);
+  state.history = state.history.slice(0, MAX_HISTORY);
+  save();
+  renderBanners();
+  startReveal(results);
+}
+
+let animResults = [];
+let animIndex = 0;
+let animInSplash = false;
+
+function starCount(record) {
+  if (record.quality === "five" || record.quality === "special") return 5;
+  if (record.quality === "four") return 4;
+  return 3;
+}
+
+function startReveal(results) {
+  animResults = results;
+  animIndex = 0;
+  animInSplash = false;
+  if (!results.length) {
+    showResults(results);
+    return;
+  }
+  for (const screen of [el.bannerScreen, el.wishScreen, el.resultScreen, el.inventoryScreen, el.inspectScreen]) {
+    screen.classList.add("hidden");
+  }
+  el.wishAnimation.classList.remove("hidden");
+  el.wishAnimation.classList.remove("flash");
+  el.animSplash.classList.remove("show");
+  el.meteorVideo.classList.remove("hidden");
+  const flashFallback = () => {
+    el.wishAnimation.classList.add("flash");
+    setTimeout(finish, 1100);
+  };
+  const highest = Math.max(...results.map(starCount));
+  const single = results.length === 1;
+  const film = `${highest}star-${single ? "single" : "multi"}.mp4`;
+  const localVideo = `./anim/${film}`;
+  let settled = false;
+  const finish = () => {
+    if (settled) return;
+    settled = true;
+    showSplash(0);
+  };
+  fetch("./anim/manifest.json", { cache: "no-store" })
+    .then((res) => (res.ok ? res.json() : { videos: [] }))
+    .then((manifest) => {
+      if (!Array.isArray(manifest.videos) || !manifest.videos.includes(film)) {
+        flashFallback();
+        return;
+      }
+      el.meteorVideo.src = localVideo;
+      el.meteorVideo.currentTime = 0;
+      el.meteorVideo.onended = finish;
+      el.meteorVideo.onerror = finish;
+      el.meteorVideo.play().catch(finish);
+      setTimeout(() => {
+        if (!settled && el.meteorVideo.readyState < 2) finish();
+      }, 2500);
+    })
+    .catch(flashFallback);
+  el.wishAnimation.classList.add("playing");
+}
+
+function showSplash(index) {
+  if (el.wishAnimation.classList.contains("hidden")) return;
+  animIndex = index;
+  animInSplash = true;
+  const record = animResults[index];
+  if (!record) return finishReveal();
+  el.meteorVideo.pause();
+  el.wishAnimation.classList.remove("playing");
+  el.meteorVideo.classList.add("hidden");
+  const candidates = Array.isArray(record.photoCandidates) ? record.photoCandidates : record.photo ? [record.photo] : [];
+  const quality = qualityFor(record.quality || "three");
+  el.animSplash.style.setProperty("--anim-tone", quality.color);
+  el.animFallback.textContent = initials(record.name);
+  el.animArt.style.display = "";
+  el.animArt.onerror = () => {
+    el.animArt.style.display = "none";
+  };
+  el.animArt.src = candidates[0] || "";
+  if (!candidates[0]) el.animArt.style.display = "none";
+  el.animName.textContent = record.name;
+  el.animStars.textContent = "★".repeat(starCount(record));
+  el.animStars.style.color = "#f7cf33";
+  el.animSub.textContent = record.class ? `${classLabel(record.class)} · ${record.bannerLabel || "祈愿"}` : "特殊物品";
+  el.animOrbs.className = `anim-orbs in star${starCount(record)}`;
+  el.animSplash.classList.remove("show");
+  void el.animSplash.offsetWidth;
+  el.animSplash.classList.add("show");
+}
+
+function finishReveal() {
+  el.wishAnimation.classList.add("hidden");
+  el.wishAnimation.classList.remove("playing");
+  el.wishAnimation.classList.remove("flash");
+  el.animSplash.classList.remove("show");
+  el.meteorVideo.pause();
+  showResults(animResults);
+}
+
+function advanceReveal() {
+  if (!animInSplash) {
+    showSplash(0);
+    return;
+  }
+  if (animIndex < animResults.length - 1) showSplash(animIndex + 1);
+  else finishReveal();
+}
+
+function showResults(results) {
+  state.lastResults = results;
+  el.resultSub.textContent = `获得 ${results.length} 件名字卡`;
+  el.resultGrid.innerHTML = results
+    .map((record, index) => {
+      const quality = qualityFor(record.quality || "three");
+      const candidates = Array.isArray(record.photoCandidates) ? record.photoCandidates : record.photo ? [record.photo] : [];
+      const photo = candidates[0]
+        ? `<img class="result-photo" src="${escapeHtml(candidates[0])}" data-fallbacks="${escapeHtml(JSON.stringify(candidates.slice(1)))}" alt="" onerror="window.__photoFallback(this)" />`
+        : `<div class="result-fallback">${escapeHtml(initials(record.name))}</div>`;
+      const stars = record.quality === "five" || record.quality === "special" ? 5 : record.quality === "four" ? 4 : 3;
+      return `<article class="result-card" data-result="${index}" style="--tone:${quality.color};--tone-glow:${quality.glow};animation-delay:${index * 0.04}s">
+        ${photo}
+        <div class="result-stars">${"★".repeat(stars)}</div>
+        <div class="result-name">${escapeHtml(record.name)}</div>
+        <div class="result-sub">${escapeHtml(record.class ? classLabel(record.class) : "特殊物品")}</div>
+      </article>`;
+    })
+    .join("");
+  showScreen(el.resultScreen);
+}
+
+/* ------------------------------------------------------------------ inventory */
+
+function inventoryItems() {
+  const filter = state.inventoryFilter || "all";
+  return filter === "all" ? state.history : state.history.filter((entry) => (entry.quality || "three") === filter);
+}
+
+function renderInventory() {
+  const items = inventoryItems();
+  el.inventoryCount.textContent = String(state.history.length);
+  el.inventoryTotal.textContent = String(state.history.length);
+  [...el.inventoryTabs.querySelectorAll(".inv-tab")].forEach((tab) => {
+    tab.classList.toggle("active", tab.dataset.quality === (state.inventoryFilter || "all"));
+  });
+  el.inventoryGrid.innerHTML = items
+    .map((entry) => {
+      const quality = qualityFor(entry.quality || "three");
+      const candidates = Array.isArray(entry.photoCandidates) ? entry.photoCandidates : entry.photo ? [entry.photo] : [];
+      const photo = candidates[0]
+        ? `<img class="inv-photo" src="${escapeHtml(candidates[0])}" data-fallbacks="${escapeHtml(JSON.stringify(candidates.slice(1)))}" alt="" onerror="window.__photoFallback(this)" />`
+        : `<div class="inv-fallback">${escapeHtml(initials(entry.name))}</div>`;
+      const stars = entry.quality === "five" || entry.quality === "special" ? 5 : entry.quality === "four" ? 4 : 3;
+      return `<article class="inv-card" data-record="${escapeHtml(entry.id)}" style="--tone:${quality.color};--tone-glow:${quality.glow}">
+        ${entry.isNew ? '<span class="inv-new">最新！</span>' : ""}
+        ${photo}
+        <div class="inv-stars">${"★".repeat(stars)}</div>
+        <div class="inv-name">${escapeHtml(entry.name)}</div>
+        <div class="inv-meta">${escapeHtml(entry.bannerLabel || "祈愿")} · ${escapeHtml(formatTime(entry.at))}</div>
+      </article>`;
+    })
+    .join("");
+  el.inventoryEmpty.classList.toggle("hidden", items.length > 0);
+  el.inventoryEmpty.textContent = state.history.length ? "这个分类还没有物品。" : "还没有祈愿物品。";
+}
+
+let inventoryReadTimer = null;
+let inventoryFrom = "banner";
+
+function markInventoryRead() {
+  clearTimeout(inventoryReadTimer);
+  inventoryReadTimer = null;
+  let changed = false;
+  state.history.forEach((item) => {
+    if (item.isNew) {
+      item.isNew = false;
+      changed = true;
+    }
+  });
+  if (changed) {
+    save();
+    renderInventory();
+  }
+}
+
+function openInventory(from = "banner") {
+  inventoryFrom = from;
+  renderInventory();
+  clearTimeout(inventoryReadTimer);
+  if (state.history.some((item) => item.isNew)) {
+    inventoryReadTimer = setTimeout(markInventoryRead, 8000);
+  }
+  showScreen(el.inventoryScreen);
+}
+
+function closeInventory() {
+  markInventoryRead();
+  if (inventoryFrom === "result") showScreen(el.resultScreen);
+  else if (inventoryFrom === "wish") showScreen(el.wishScreen);
+  else showScreen(el.bannerScreen);
+}
+
+/* ------------------------------------------------------------------ inspect */
+
+let cardViewer = null;
+let inspectList = [];
+let inspectIndex = 0;
+let inspectFrom = "result";
+let inspectToken = 0;
+
+function openInspect(record, from = "result", list = null) {
+  if (!record) return;
+  inspectFrom = from;
+  inspectList = list && list.length ? [...list] : state.history.length ? [...state.history] : [record];
+  inspectIndex = inspectList.findIndex((item) => item.id === record.id);
+  if (inspectIndex < 0) {
+    inspectList = [record];
+    inspectIndex = 0;
+  }
+  showScreen(el.inspectScreen);
+  renderInspect();
+}
+
+function renderInspect() {
+  const record = inspectList[inspectIndex];
+  if (!record) return;
+  const token = ++inspectToken;
+  const quality = qualityFor(record.quality || "three");
+  if (!record.photoCandidates?.length) {
+    record.photoCandidates = record.type === "special"
+      ? [specialConfig().image]
+      : resolvePhotoCandidates(record, quality.key);
+    record.photo = record.photoCandidates[0] || record.photo || "";
+  }
+  el.inspectKicker.textContent = `正在检视 ${record.bannerLabel || "祈愿"} ${pad(inspectIndex + 1)}/${pad(inspectList.length)}`;
+  el.inspectName.textContent = record.name;
+  el.inspectTone.textContent = `${record.class ? `${classLabel(record.class)} · ` : ""}${quality.label}`;
+  el.inspectProgress.textContent = `${pad(inspectIndex + 1)} / ${pad(inspectList.length)}`;
+  el.inspectBar.style.width = `${inspectList.length ? ((inspectIndex + 1) / inspectList.length) * 100 : 0}%`;
+  el.inspectDesc.textContent = record.desc || `${record.name} 的祈愿档案。`;
+  const prev = inspectList[inspectIndex - 1];
+  const next = inspectList[inspectIndex + 1];
+  el.inspectPrevName.textContent = prev ? prev.name : "";
+  el.inspectNextName.textContent = next ? next.name : "";
+  el.inspectPrev.disabled = !prev;
+  el.inspectNext.disabled = !next;
+
+  requestAnimationFrame(async () => {
+    try {
+      if (!cardViewer) cardViewer = new StageViewer(el.cardCanvas, { type: "card" });
+      cardViewer.resize();
+      await cardViewer.loadCard(record);
+      if (token !== inspectToken) return;
+      setTimeout(() => cardViewer?.resize(), 100);
+    } catch (err) {
+      console.error("card viewer failed", err);
+      toast("3D 名字卡加载失败");
+    }
+  });
+}
+
+function stepInspect(delta) {
+  const next = inspectIndex + delta;
+  if (next < 0 || next >= inspectList.length) return;
+  inspectIndex = next;
+  renderInspect();
+}
+
+function closeInspect() {
+  if (inspectFrom === "inventory") openInventory(inventoryFrom);
+  else if (inspectFrom === "wish") showScreen(el.wishScreen);
+  else showScreen(el.resultScreen);
+}
+
+/* ------------------------------------------------------------------ roster */
+
+function compressPhoto(file) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    const url = URL.createObjectURL(file);
+    image.onload = () => {
+      const max = 512;
+      const scale = Math.min(1, max / Math.max(image.width, image.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
+      resolve(canvas.toDataURL("image/webp", 0.82));
+    };
+    image.onerror = reject;
+    image.src = url;
+  });
+}
+
+function renderEditor() {
+  el.peopleEditor.innerHTML = state.people
+    .slice(0, MAX_PEOPLE)
+    .map((person) => {
+      const tone = personTone(person);
+      const photo = resolvePhotoCandidates(person, "three")[0];
+      return `<div class="person-row" data-id="${escapeHtml(person.id)}" data-class="${escapeHtml(person.class || "")}" data-no="${escapeHtml(person.no || "")}" style="--tone:${tone.color}">
+        <div class="person-photo">${photo ? `<img src="${escapeHtml(photo)}" alt="" />` : `<span>${escapeHtml(initials(person.name))}</span>`}<input class="person-file" type="file" accept="image/*" hidden /></div>
+        <input class="person-name" value="${escapeHtml(person.name)}" />
+        <input class="person-color" type="color" value="${escapeHtml(person.color)}" />
+        <input class="person-desc" value="${escapeHtml(person.desc)}" />
+        <button class="person-remove">✕</button>
+      </div>`;
+    })
+    .join("");
+  el.editorCount.textContent = `${state.people.length} 人`;
+  bindEditorRows();
+}
+
+function bindEditorRows() {
+  el.peopleEditor.querySelectorAll(".person-row").forEach((row) => {
+    const photo = row.querySelector(".person-photo");
+    const file = row.querySelector(".person-file");
+    photo.addEventListener("click", () => file.click());
+    file.addEventListener("change", async () => {
+      const image = file.files?.[0];
+      if (!image) return;
+      try {
+        const dataUrl = await compressPhoto(image);
+        photo.innerHTML = `<img src="${escapeHtml(dataUrl)}" alt="" /><input class="person-file" type="file" accept="image/*" hidden />`;
+        bindEditorRows();
+      } catch {
+        toast("照片读取失败");
+      }
+    });
+    row.querySelector(".person-remove").addEventListener("click", () => {
+      row.remove();
+      el.editorCount.textContent = `${el.peopleEditor.querySelectorAll(".person-row").length} 人`;
+    });
+  });
+}
+
+function readEditorPeople() {
+  return [...el.peopleEditor.querySelectorAll(".person-row")]
+    .map((row, index) => {
+      const name = row.querySelector(".person-name").value.trim();
+      if (!name) return null;
+      return normalizePerson(
+        {
+          id: row.dataset.id,
+          name,
+          class: row.dataset.class || "",
+          no: row.dataset.no || "",
+          photo: row.querySelector(".person-photo img")?.getAttribute("src") || "",
+          color: row.querySelector(".person-color").value,
+          desc: row.querySelector(".person-desc").value.trim(),
+        },
+        index,
+      );
+    })
+    .filter(Boolean)
+    .slice(0, MAX_PEOPLE);
+}
+
+function openRoster() {
+  el.photoBase.value = state.config.photoBase || "";
+  el.photoPattern.value = state.config.photoPattern || "{class}/{name}.jpg";
+  const github = githubConfig();
+  el.githubOwner.value = github.owner || "";
+  el.githubRepo.value = github.repo || "";
+  el.githubBranch.value = github.branch || "main";
+  el.githubDir.value = github.dir || "photos";
+  el.githubProbe.value = github.probePath || "README.md";
+  el.githubProxy.value = github.proxyBase || "/api/github/";
+  const special = specialConfig();
+  el.specialEnabled.checked = Boolean(special.enabled);
+  el.specialName.value = special.name || "";
+  el.specialChance.value = String(special.chance ?? 0.001);
+  el.specialImage.value = special.image || "";
+  el.specialDesc.value = special.desc || "";
+  renderEditor();
+  el.rosterModal.classList.remove("hidden");
+}
+
+function saveRoster() {
+  const people = readEditorPeople();
+  if (!people.length) {
+    toast("至少保留一个人物");
+    return;
+  }
+  state.people = people;
+  state.config.photoBase = el.photoBase.value.trim();
+  state.config.photoPattern = el.photoPattern.value.trim() || "{class}/{name}.jpg";
+  state.config.github = {
+    ...githubConfig(),
+    owner: el.githubOwner.value.trim(),
+    repo: el.githubRepo.value.trim(),
+    branch: el.githubBranch.value.trim() || "main",
+    dir: el.githubDir.value.trim() || "photos",
+    probePath: el.githubProbe.value.trim() || "README.md",
+    proxyBase: el.githubProxy.value.trim() || "/api/github/",
+  };
+  state.config.specialItem = {
+    ...specialConfig(),
+    enabled: el.specialEnabled.checked,
+    name: el.specialName.value.trim() || SPECIAL_DEFAULTS.name,
+    chance: Math.min(1, Math.max(0, Number(el.specialChance.value) || 0)),
+    image: el.specialImage.value.trim() || SPECIAL_DEFAULTS.image,
+    desc: el.specialDesc.value.trim() || SPECIAL_DEFAULTS.desc,
+  };
+  save();
+  el.rosterModal.classList.add("hidden");
+  renderBanners();
+  toast("点名册、照片、私库设置已更新");
+  const github = githubConfig();
+  if (github.owner && github.repo) detectGithubMirrors(true);
+}
+
+function addPerson() {
+  const banner = currentBanner();
+  const cls = banner.scope === "class" ? String(banner.class) : availableClasses()[0] || "1";
+  const person = makePerson(`人物 ${state.people.length + 1}`, { class: cls, grade: gradeName() });
+  const row = document.createElement("div");
+  const tone = personTone(person);
+  row.className = "person-row";
+  row.dataset.id = person.id;
+  row.dataset.class = cls;
+  row.dataset.no = "";
+  row.style.setProperty("--tone", tone.color);
+  row.innerHTML = `<div class="person-photo"><span>${escapeHtml(initials(person.name))}</span><input class="person-file" type="file" accept="image/*" hidden /></div>
+    <input class="person-name" value="${escapeHtml(person.name)}" />
+    <input class="person-color" type="color" value="${escapeHtml(person.color)}" />
+    <input class="person-desc" value="${escapeHtml(person.desc)}" />
+    <button class="person-remove">✕</button>`;
+  el.peopleEditor.appendChild(row);
+  bindEditorRows();
+  el.editorCount.textContent = `${el.peopleEditor.querySelectorAll(".person-row").length} 人`;
+}
+
+async function importPhotos(files) {
+  const list = [...files].slice(0, MAX_PEOPLE);
+  const banner = currentBanner();
+  const cls = banner.scope === "class" ? String(banner.class) : availableClasses()[0] || "1";
+  for (const file of list) {
+    try {
+      const dataUrl = await compressPhoto(file);
+      const name = file.name.replace(/\.[^.]+$/, "").slice(0, 40) || `人物 ${state.people.length + 1}`;
+      state.people.push(makePerson(name, { class: cls, grade: gradeName(), photo: dataUrl }));
+    } catch {
+      // skip
+    }
+  }
+  save();
+  renderEditor();
+  toast(`已导入 ${list.length} 张照片`);
+}
+
+/* ------------------------------------------------------------------ events */
+
+function bind() {
+  el.bannerGrid.addEventListener("click", (event) => {
+    const card = event.target.closest("[data-banner]");
+    if (card) openWish(card.dataset.banner);
+  });
+  $("#btnBackBanners").addEventListener("click", () => showScreen(el.bannerScreen));
+  $("#btnWishNavBanners").addEventListener("click", () => showScreen(el.bannerScreen));
+  $("#btnWishNavHistory").addEventListener("click", () => openInventory("wish"));
+  if (el.wishPoolSelect) {
+    el.wishPoolSelect.addEventListener("change", () => {
+      openWish(el.wishPoolSelect.value);
+    });
+  }
+  $("#btnWish1").addEventListener("click", () => doWish(1));
+  $("#btnWish10").addEventListener("click", () => doWish(10));
+  el.btnAnimSkip.addEventListener("click", (event) => {
+    event.stopPropagation();
+    finishReveal();
+  });
+  el.wishAnimation.addEventListener("click", () => {
+    if (!el.wishAnimation.classList.contains("hidden")) advanceReveal();
+  });
+  $("#btnResultClose").addEventListener("click", () => showScreen(el.wishScreen));
+  $("#btnAgain1").addEventListener("click", () => doWish(1));
+  $("#btnAgain10").addEventListener("click", () => doWish(10));
+  $("#btnResultInventory").addEventListener("click", () => openInventory("result"));
+  el.resultGrid.addEventListener("click", (event) => {
+    const card = event.target.closest("[data-result]");
+    if (!card) return;
+    const record = state.lastResults?.[Number(card.dataset.result)];
+    if (record) openInspect(record, "result", state.lastResults);
+  });
+  $("#btnInventory").addEventListener("click", () => openInventory("banner"));
+  $("#btnBackFromInventory").addEventListener("click", closeInventory);
+  el.inventoryTabs.addEventListener("click", (event) => {
+    const tab = event.target.closest("[data-quality]");
+    if (!tab) return;
+    state.inventoryFilter = tab.dataset.quality;
+    save();
+    renderInventory();
+  });
+  el.inventoryGrid.addEventListener("click", (event) => {
+    const card = event.target.closest("[data-record]");
+    if (!card) return;
+    const record = state.history.find((item) => item.id === card.dataset.record);
+    if (record) openInspect(record, "inventory", inventoryItems());
+  });
+  $("#btnCloseInspect").addEventListener("click", closeInspect);
+  el.inspectPrev.addEventListener("click", () => stepInspect(-1));
+  el.inspectNext.addEventListener("click", () => stepInspect(1));
+
+  $("#btnRoster").addEventListener("click", openRoster);
+  $("#btnCloseRoster").addEventListener("click", () => el.rosterModal.classList.add("hidden"));
+  $("#btnSaveRoster").addEventListener("click", saveRoster);
+  $("#btnAddPerson").addEventListener("click", addPerson);
+  el.bulkPhotos.addEventListener("change", () => {
+    if (el.bulkPhotos.files?.length) importPhotos(el.bulkPhotos.files);
+    el.bulkPhotos.value = "";
+  });
+  $("#btnResetRoster").addEventListener("click", async () => {
+    state.people = [];
+    state.bannerId = "grade";
+    await loadRoster();
+    save();
+    renderEditor();
+    renderBanners();
+    toast("已恢复分班名单");
+  });
+  $("#btnDetectMirrors").addEventListener("click", () => detectGithubMirrors(false));
+
+  document.addEventListener("keydown", (event) => {
+    if (event.target instanceof HTMLInputElement) return;
+    if (event.key === "Escape") {
+      if (!el.wishAnimation.classList.contains("hidden")) finishReveal();
+      else if (!el.inspectScreen.classList.contains("hidden")) closeInspect();
+      else if (!el.rosterModal.classList.contains("hidden")) el.rosterModal.classList.add("hidden");
+      else if (!el.inventoryScreen.classList.contains("hidden")) closeInventory();
+      else if (!el.resultScreen.classList.contains("hidden")) showScreen(el.wishScreen);
+    }
+    if (!el.inspectScreen.classList.contains("hidden")) {
+      if (event.key === "ArrowLeft") stepInspect(-1);
+      if (event.key === "ArrowRight") stepInspect(1);
+    }
+  });
+}
+
+function renderLoadingCards() {
+  if (!el.loadingCards) return;
+  const people = state.people.slice(0, 5);
+  const fallbackPhotos = Array.from({ length: 5 }, (_, i) => `./img/avatar-${String(i + 1).padStart(2, "0")}.webp`);
+  el.loadingCards.innerHTML = fallbackPhotos
+    .map((fallback, index) => {
+      const person = people[index];
+      const src = person ? resolvePhotoCandidates(person, "three")[0] : fallback;
+      const name = person?.name || "";
+      return `<div class="loading-card" data-loading-card="${index}">
+        <img src="${escapeHtml(src || fallback)}" alt="" onload="this.nextElementSibling.style.display='none'" onerror="this.style.display='none'" />
+        <span class="loading-card-fallback">${escapeHtml(initials(name || "?"))}</span>
+        ${index === 3 ? '<b class="loading-card-badge">!</b>' : ""}
+      </div>`;
+    })
+    .join("");
+}
+
+function updateLoadingCards(percent) {
+  if (!el.loadingCards) return;
+  const cards = [...el.loadingCards.querySelectorAll(".loading-card")];
+  const active = Math.min(cards.length - 1, Math.floor((percent / 100) * cards.length));
+  cards.forEach((card, index) => {
+    card.classList.toggle("done", index < active);
+    card.classList.toggle("active", index === active);
+  });
+}
+
+function setLoading(percent, text) {
+  const value = Math.max(0, Math.min(100, percent));
+  if (el.loadingFill) el.loadingFill.style.width = `${value}%`;
+  if (el.loadingIconsFill) {
+    el.loadingIconsFill.style.clipPath = `inset(0 ${100 - value}% 0 0)`;
+  }
+  if (el.loadingText) el.loadingText.textContent = text || (value < 5 ? "Connecting" : "");
+  if (el.loadingPercent) el.loadingPercent.textContent = value > 0 ? `${Math.round(value)}%` : "";
+  updateLoadingCards(value);
+}
+
+async function init() {
+  renderLoadingCards();
+  setLoading(0, "Connecting");
+  await wait(220);
+  await loadConfig();
+  setLoading(20, "");
+  await wait(360);
+  if (!state.people.length) await loadRoster();
+  renderLoadingCards();
+  setLoading(56, "");
+  await wait(420);
+  bind();
+  renderBanners();
+  renderInventory();
+  openWish(state.bannerId || "grade");
+  setLoading(84, "");
+  await wait(380);
+  if (state.history.length === 0) setTimeout(() => toast("选择年级祈愿或班级祈愿开始"), 600);
+  const github = githubConfig();
+  if (github.owner && github.repo && !github.preferred) {
+    setTimeout(() => detectGithubMirrors(true), 800);
+  }
+  setLoading(100, "");
+  setTimeout(() => el.loadingScreen.classList.add("hide"), 650);
+}
+
+window.__wishroll = { state, doWish, openWish, openInventory, openInspect, renderBanners, finishReveal };
+init();

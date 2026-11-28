@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0d14" />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./icons.css" />
+    <title>祈愿点名 — WISH ROLL CALL</title>
+    <link rel="stylesheet" href="./styles.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./vendor/three.module.js",
+          "three/addons/": "./vendor/addons/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="loadingScreen" class="loading-screen">
+      <div class="loading-content">
+        <div class="loader-icons">
+          <div class="loader-icons-base">
+            <i class="gi-pyro"></i><i class="gi-hydro"></i><i class="gi-anemo"></i><i class="gi-electro"></i><i class="gi-dendro"></i><i class="gi-cryo"></i><i class="gi-geo"></i>
+          </div>
+          <div class="loader-icons-fill" id="loadingIconsFill">
+            <i class="gi-pyro"></i><i class="gi-hydro"></i><i class="gi-anemo"></i><i class="gi-electro"></i><i class="gi-dendro"></i><i class="gi-cryo"></i><i class="gi-geo"></i>
+          </div>
+        </div>
+        <div class="loading-text" id="loadingText">Connecting</div>
+        <div class="loading-percent" id="loadingPercent"></div>
+      </div>
+    </div>
+
+    <div id="bannerScreen" class="screen banner-screen">
+      <header class="top-nav">
+        <div class="brand">
+          <img class="brand-logo" src="./img/genshin-logo-cn.webp" alt="原神" />
+          <div>
+            <b>祈愿点名</b>
+            <small>WISH ROLL CALL</small>
+          </div>
+        </div>
+        <div class="nav-actions">
+          <button class="tool-btn" id="btnInventory">库存 <span id="inventoryCount">0</span></button>
+          <button class="tool-btn" id="btnRoster">点名册</button>
+        </div>
+      </header>
+
+      <main class="banner-main">
+        <div class="banner-copy">
+          <div class="eyebrow">LIMITED WISH / CLASS POOL</div>
+          <h1>选择祈愿池</h1>
+          <p>年级池覆盖全部班级；班级池只出本班。祈愿结果按物品进入库存。</p>
+        </div>
+        <div class="banner-grid" id="bannerGrid"></div>
+      </main>
+
+      <footer class="banner-footer">
+        <span>每 10 次祈愿至少 4★ · 90 次内必出 5★</span>
+        <span id="pitySummary">5★ 保底 0/90 · 4★ 保底 0/10</span>
+      </footer>
+    </div>
+
+    <div id="wishScreen" class="screen wish-screen hidden">
+      <div class="wish-pools" id="wishPools">
+        <span class="wish-pools-icon"><i class="gi-primo-star"></i></span>
+        <label for="wishPoolSelect">许愿池选择</label>
+        <select id="wishPoolSelect" aria-label="许愿池选择"></select>
+        <span class="wish-pools-arrow">⌄</span>
+      </div>
+      <header class="wish-head">
+        <button class="tool-btn back-btn" id="btnBackBanners"><i class="gi-arrow-left"></i><span>祈愿池</span></button>
+        <div class="wish-title">
+          <div class="eyebrow" id="wishKicker">LIMITED WISH</div>
+          <h1 id="wishTitle">年级祈愿</h1>
+          <p id="wishSub">高2029届高一 · 全部班级</p>
+        </div>
+        <div class="pity-chip">
+          <span>5★ <b id="pity5Label">0/90</b></span>
+          <span>4★ <b id="pity4Label">0/10</b></span>
+        </div>
+      </header>
+
+      <main class="wish-main">
+        <div class="wish-banner">
+          <div class="wish-banner-glow"></div>
+          <div class="wish-featured" id="wishFeatured"></div>
+          <div class="wish-banner-copy">
+            <div class="eyebrow">FEATURED STUDENTS</div>
+            <h2 id="wishBannerTitle">本期祈愿</h2>
+            <p id="wishPoolMeta">全年级 894 人</p>
+            <div class="wish-tag">获取概率提升！</div>
+          </div>
+        </div>
+
+        <section class="wish-rates">
+          <div class="rate-card rate-five"><b>5★</b><span>0.6%</span><small>90 次内必出</small></div>
+          <div class="rate-card rate-four"><b>4★</b><span>5.1%</span><small>10 次至少 4★</small></div>
+          <div class="rate-card rate-three"><b>3★</b><span>其余</span><small>照片名字卡</small></div>
+        </section>
+
+        <div class="wish-nav">
+          <button class="wish-nav-btn active">祈愿</button>
+          <button class="wish-nav-btn" id="btnWishNavBanners">角色</button>
+          <button class="wish-nav-btn" id="btnWishNavHistory">历史记录</button>
+        </div>
+
+        <div class="wish-actions">
+          <button class="wish-btn wish-btn--single" id="btnWish1"><i class="gi-primo-star"></i><span>祈愿 1 次</span><small>×1</small></button>
+          <button class="wish-btn wish-btn--ten" id="btnWish10"><i class="gi-primo-star"></i><span>祈愿 10 次</span><small>×10</small></button>
+        </div>
+        <p class="wish-note">点击结果中的名字卡可 3D 检视；照片来自点名册或私有 GitHub 仓库。</p>
+      </main>
+    </div>
+
+    <div id="wishAnimation" class="wish-animation hidden">
+      <div class="meteor-flash"></div>
+      <video id="meteorVideo" playsinline muted preload="auto"></video>
+      <div class="anim-splash" id="animSplash">
+        <div class="anim-orbs in star5" id="animOrbs"></div>
+        <div class="anim-art-wrap">
+          <div class="anim-art-frame" id="animFrame">
+            <div class="anim-fallback" id="animFallback">?</div>
+            <img id="animArt" alt="" />
+          </div>
+        </div>
+        <div class="anim-info">
+          <div class="anim-name" id="animName">—</div>
+          <div class="anim-stars" id="animStars">★★★</div>
+          <div class="anim-sub" id="animSub">—</div>
+        </div>
+        <button class="anim-skip" id="btnAnimSkip">跳过</button>
+        <div class="anim-hint">点击继续</div>
+      </div>
+    </div>
+
+    <div id="resultScreen" class="screen result-screen hidden">
+      <header class="result-head">
+        <div>
+          <div class="eyebrow">WISH RESULT</div>
+          <h1>祈愿结果</h1>
+          <p id="resultSub">获得 1 件</p>
+        </div>
+        <button class="tool-btn" id="btnResultClose">返回祈愿</button>
+      </header>
+      <div class="result-grid" id="resultGrid"></div>
+      <footer class="result-actions">
+        <button class="btn ghost" id="btnAgain1">再祈愿 1 次</button>
+        <button class="btn primary" id="btnAgain10">再祈愿 10 次</button>
+        <button class="btn ghost" id="btnResultInventory">查看库存</button>
+      </footer>
+    </div>
+
+    <div id="inventoryScreen" class="screen inventory-screen hidden">
+      <header class="inv-head">
+        <button class="tool-btn" id="btnBackFromInventory">← 祈愿池</button>
+        <div>
+          <div class="eyebrow">INVENTORY / LOCAL ITEMS</div>
+          <h1>库存</h1>
+          <p>祈愿得到的名字卡按物品保存；新物品带「最新！」。</p>
+        </div>
+        <div class="inv-total">共 <b id="inventoryTotal">0</b> 件</div>
+      </header>
+      <main class="inv-main">
+        <div class="inv-tabs" id="inventoryTabs">
+          <button class="inv-tab active" data-quality="all">全部</button>
+          <button class="inv-tab" data-quality="five">5★</button>
+          <button class="inv-tab" data-quality="four">4★</button>
+          <button class="inv-tab" data-quality="three">3★</button>
+          <button class="inv-tab" data-quality="special">特殊</button>
+        </div>
+        <div class="inv-grid" id="inventoryGrid"></div>
+        <div class="empty" id="inventoryEmpty">还没有祈愿物品。</div>
+      </main>
+    </div>
+
+    <div id="inspectScreen" class="screen inspect-screen hidden">
+      <header class="inspect-head">
+        <div class="inspect-kicker" id="inspectKicker">正在检视</div>
+        <h1 id="inspectName">—</h1>
+        <div class="inspect-sub" id="inspectTone">—</div>
+        <div class="inspect-progress" id="inspectProgress">01 / 01</div>
+        <div class="inspect-bar"><i id="inspectBar"></i></div>
+      </header>
+      <button class="inspect-nav inspect-nav--prev" id="btnInspectPrev">‹<small id="inspectPrevName"></small></button>
+      <button class="inspect-nav inspect-nav--next" id="btnInspectNext">›<small id="inspectNextName"></small></button>
+      <div class="inspect-stage"><canvas id="cardCanvas"></canvas><div class="inspect-hint">拖动旋转 · 滚轮缩放 · 双击复位</div></div>
+      <footer class="inspect-bottom"><div id="inspectDesc">—</div><button class="btn ghost" id="btnCloseInspect">关闭</button></footer>
+    </div>
+
+    <div id="rosterModal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-panel">
+        <div class="modal-head">
+          <div><div class="eyebrow">ROSTER / PHOTO / PRIVATE GITHUB</div><h2>点名册与照片</h2></div>
+          <button class="tool-btn icon" id="btnCloseRoster">✕</button>
+        </div>
+        <p class="modal-hint">照片会压到 512px WebP 本地保存；远程照片可来自私有 GitHub 仓库，通过代理读取。</p>
+
+        <div class="github-config">
+          <div class="config-head"><span>GitHub 私有仓库</span><button class="btn ghost btn-small" id="btnDetectMirrors">检测镜像源</button></div>
+          <div class="config-grid">
+            <label>Owner<input id="githubOwner" placeholder="用户名或组织" /></label>
+            <label>Repo<input id="githubRepo" placeholder="私有仓库名" /></label>
+            <label>Branch<input id="githubBranch" placeholder="main" /></label>
+            <label>照片目录<input id="githubDir" placeholder="photos" /></label>
+            <label class="span2">检测路径<input id="githubProbe" placeholder="README.md" /></label>
+            <label class="span2">私有仓库代理前缀<input id="githubProxy" placeholder="/api/github/" /></label>
+          </div>
+          <div class="mirror-status" id="mirrorStatus">Token 只放服务端环境变量；前端走 /api/github/ 代理。</div>
+        </div>
+
+        <div class="config-grid">
+          <label>照片基础 URL<input id="photoBase" placeholder="https://raw.githubusercontent.com/..." /></label>
+          <label>照片路径模板<input id="photoPattern" placeholder="{class}/{name}.jpg" /></label>
+        </div>
+
+        <div class="special-config">
+          <label class="check"><input type="checkbox" id="specialEnabled" /> 启用罕见特殊物品</label>
+          <label>名称<input id="specialName" /></label>
+          <label>概率<input id="specialChance" type="number" min="0" max="1" step="0.001" /></label>
+          <label>图片 URL<input id="specialImage" /></label>
+          <label class="span2">简介<input id="specialDesc" /></label>
+        </div>
+
+        <div class="editor-actions">
+          <button class="btn ghost" id="btnAddPerson">添加人物</button>
+          <label class="btn ghost file-label">批量导入照片<input type="file" id="bulkPhotos" accept="image/*" multiple hidden /></label>
+          <span id="editorCount">0 人</span>
+        </div>
+        <div class="people-editor" id="peopleEditor"></div>
+        <div class="modal-actions">
+          <button class="btn primary" id="btnSaveRoster">保存</button>
+          <button class="btn ghost" id="btnResetRoster">恢复默认</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

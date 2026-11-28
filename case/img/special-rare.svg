@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="45%" r="75%">
+      <stop offset="0" stop-color="#8a6b00"/>
+      <stop offset="0.55" stop-color="#3f3100"/>
+      <stop offset="1" stop-color="#171204"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff1a8"/>
+      <stop offset="0.35" stop-color="#e8c75a"/>
+      <stop offset="0.7" stop-color="#a77b16"/>
+      <stop offset="1" stop-color="#f3dd83"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff4bb"/>
+      <stop offset="0.5" stop-color="#c69522"/>
+      <stop offset="1" stop-color="#6d4c08"/>
+    </linearGradient>
+  </defs>
+  <rect width="320" height="200" fill="url(#bg)"/>
+  <ellipse cx="160" cy="100" rx="105" ry="80" fill="#d4a72c" opacity="0.18"/>
+  <g fill="none" stroke="url(#gold)" stroke-linecap="round">
+    <path d="M72 148 C42 126 36 92 52 62" stroke-width="6"/>
+    <path d="M248 148 C278 126 284 92 268 62" stroke-width="6"/>
+    <g stroke-width="4">
+      <path d="M55 74 l-16 -4 l10 -12 l16 4z"/>
+      <path d="M48 96 l-18 3 l7 -16 l18 -2z"/>
+      <path d="M50 118 l-18 8 l3 -18 l19 -5z"/>
+      <path d="M59 136 l-14 14 l-2 -19 l16 -10z"/>
+      <path d="M265 74 l16 -4 l-10 -12 l-16 4z"/>
+      <path d="M272 96 l18 3 l-7 -16 l-18 -2z"/>
+      <path d="M270 118 l18 8 l-3 -18 l-19 -5z"/>
+      <path d="M261 136 l14 14 l2 -19 l-16 -10z"/>
+    </g>
+  </g>
+  <circle cx="160" cy="100" r="57" fill="url(#rim)" stroke="#fff0a6" stroke-width="4"/>
+  <circle cx="160" cy="100" r="46" fill="#302504" stroke="url(#gold)" stroke-width="6"/>
+  <circle cx="160" cy="100" r="36" fill="#f5dda0" opacity="0.12"/>
+  <text x="160" y="124" text-anchor="middle" font-family="Saira, Arial, sans-serif" font-size="70" font-weight="900" fill="#f7e7a4" stroke="#7b5709" stroke-width="2">?</text>
+  <g fill="#fff2b0" opacity="0.75">
+    <circle cx="160" cy="31" r="3"/>
+    <circle cx="231" cy="63" r="2"/>
+    <circle cx="89" cy="65" r="2"/>
+  </g>
+</svg>

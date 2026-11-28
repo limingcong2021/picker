@@ -1,0 +1,36 @@
+{
+  "photoBase": "",
+  "photoPattern": "{class}/{name}.jpg",
+  "photoVariants": [],
+  "grade": "高2029届高一",
+  "rates": { "five": 0.006, "four": 0.051 },
+  "pity": { "five": 90, "four": 10 },
+  "github": {
+    "owner": "",
+    "repo": "",
+    "branch": "main",
+    "dir": "photos",
+    "proxyBase": "/api/github/",
+    "preferred": "",
+    "probePath": "README.md",
+    "mirrors": [
+      { "name": "proxy", "template": "{proxyBase}{path}" },
+      { "name": "raw", "template": "https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{path}" },
+      { "name": "jsdelivr", "template": "https://cdn.jsdelivr.net/gh/{owner}/{repo}@{branch}/{path}" },
+      { "name": "ghproxy", "template": "https://ghproxy.net/https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{path}" },
+      { "name": "gitmirror", "template": "https://raw.gitmirror.com/{owner}/{repo}/{branch}/{path}" }
+    ]
+  },
+  "specialItem": {
+    "enabled": true,
+    "name": "罕见的特殊物品",
+    "label": "特殊",
+    "short": "★",
+    "chance": 0.001,
+    "image": "./img/special-rare.svg",
+    "color": "#e8c75a",
+    "glow": "rgba(232, 199, 90, 0.4)",
+    "desc": "极低概率出现的特殊物品。具体内容暂未揭示，先收入库存。"
+  },
+  "note": "rates.five/four 是基础概率；pity.five/four 是硬保底。specialItem.chance 是每次祈愿命中特殊物品的概率。"
+}

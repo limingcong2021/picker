@@ -1,0 +1,38 @@
+{
+  "photoBase": "",
+  "photoPattern": "{class}/{name}.jpg",
+  "photoVariants": [],
+  "github": {
+    "owner": "",
+    "repo": "",
+    "branch": "main",
+    "dir": "photos",
+    "proxyBase": "/api/github/",
+    "preferred": "",
+    "probePath": "README.md",
+    "mirrors": [
+      { "name": "proxy", "template": "{proxyBase}{path}" },
+      { "name": "raw", "template": "https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{path}" },
+      { "name": "jsdelivr", "template": "https://cdn.jsdelivr.net/gh/{owner}/{repo}@{branch}/{path}" },
+      { "name": "ghproxy", "template": "https://ghproxy.net/https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{path}" },
+      { "name": "gitmirror", "template": "https://raw.gitmirror.com/{owner}/{repo}/{branch}/{path}" }
+    ]
+  },
+  "grade": "高2029届高一",
+  "caseWeights": {
+    "grade": { "normal": 55, "rare": 28, "epic": 13, "legendary": 4 },
+    "class": { "normal": 70, "rare": 22, "epic": 7, "legendary": 1 }
+  },
+  "specialItem": {
+    "enabled": true,
+    "name": "罕见的特殊物品",
+    "label": "特殊",
+    "short": "★",
+    "chance": 0.012,
+    "image": "./img/special-rare.svg",
+    "color": "#e8c75a",
+    "glow": "rgba(232, 199, 90, 0.4)",
+    "desc": "极低概率出现的特殊物品。具体内容暂未揭示，先收入库存。"
+  },
+  "note": "photoBase 支持 GitHub raw / GitHub Pages / Cloudflare Pages；photoPattern 支持 {grade} {class} {name} {no}。photoVariants 可选：[{quality, pattern, base?}]，用于同一人的不同品质照片。specialItem.chance 是每次开箱命中特殊物品的概率。"
+}

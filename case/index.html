@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#000000" />
+    <title>开箱点名 — NAME CASE</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./vendor/three.module.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="caseBrowserScreen" class="screen case-browser-screen">
+      <header class="browser-head">
+        <div class="browser-title">
+          <div class="browser-kicker">CASES / GRADE &amp; CLASS</div>
+          <h1>箱子</h1>
+          <p>选择年级箱或班级箱，再进入开箱页</p>
+        </div>
+        <div class="browser-tools">
+          <button class="tool-btn" id="btnBrowserRoster">点名册</button>
+          <button class="tool-btn" id="btnBrowserHistory">库存 <span id="browserHistoryCount">0</span></button>
+        </div>
+      </header>
+
+      <main class="browser-main">
+        <div class="browser-subhead">
+          <span>全部箱子</span>
+          <span id="caseBrowserCount">0 个</span>
+        </div>
+        <div class="case-grid browser-grid" id="caseBrowserGrid"></div>
+      </main>
+
+      <footer class="browser-footer">
+        <span>箱子按年级和班级排列；开箱得到的物品会进入库存。</span>
+      </footer>
+    </div>
+
+    <div id="caseScreen" class="screen case-screen hidden">
+      <header class="case-header">
+        <button class="tool-btn case-back" id="btnBackToCases">← 箱子</button>
+        <div class="case-title-block">
+          <h1>开箱</h1>
+          <p class="case-sub">解锁 <b id="currentCaseLabel">点名箱</b></p>
+          <p class="case-warning"><span>!</span> 这个箱子只能打开一次</p>
+        </div>
+        <div class="case-tools">
+          <button class="tool-btn" id="btnRoster">点名册</button>
+          <button class="tool-btn" id="btnHistory">库存 <span id="historyCount">0</span></button>
+          <button class="tool-btn icon" id="btnSound" aria-label="音效开关">♪</button>
+        </div>
+      </header>
+
+      <main class="case-main">
+        <div class="case-stage">
+          <canvas id="caseCanvas"></canvas>
+          <div class="case-stage-hint">拖动检视箱子 · 滚轮缩放 · 双击复位</div>
+          <div class="case-fallback" id="caseFallback">
+            <div class="fallback-box"><span>RC</span></div>
+          </div>
+        </div>
+
+        <section class="loot-section">
+          <div class="loot-head">
+            <span>开启并获取以下之一</span>
+            <span id="lootCount">0 个名字</span>
+          </div>
+          <div class="loot-grid" id="lootGrid"></div>
+        </section>
+      </main>
+
+      <footer class="case-footer">
+        <div class="footer-actions">
+          <button class="btn primary" id="btnOpen">开启并保留</button>
+          <button class="btn ghost" id="btnClose">关闭</button>
+        </div>
+      </footer>
+    </div>
+
+    <div id="idleScreen" class="screen idle-screen hidden">
+      <div class="idle-inner">
+        <div class="idle-mark">RC</div>
+        <p>点名箱已关闭</p>
+        <button class="btn primary" id="btnReopen">重新打开</button>
+      </div>
+    </div>
+
+    <div id="openingScreen" class="screen opening-screen hidden">
+      <div class="opening-bg"></div>
+      <div class="opening-head">
+        <div class="opening-kicker">CASE OPENING</div>
+        <h1 class="opening-title">开箱</h1>
+        <div class="opening-subtitle">解锁 <b id="openingCaseName">点名箱</b></div>
+        <div class="opening-warning"><span>!</span> 这个箱子只能打开一次</div>
+        <div class="opening-round" id="openingRound">ROUND 01</div>
+      </div>
+
+      <div class="reel-window">
+        <div class="reel-mask"></div>
+        <div class="reel" id="reel"></div>
+        <div class="center-bar"></div>
+      </div>
+
+      <div class="opening-strip" id="openingStrip"></div>
+
+      <div class="result-panel hidden" id="resultPanel">
+        <div class="result-kicker" id="resultKicker">第 01 轮 · 点名结果</div>
+        <h2 class="result-name" id="resultName">—</h2>
+        <div class="result-meta" id="resultMeta">—</div>
+        <div class="result-actions">
+          <button class="btn primary" id="btnInspect">检视名字卡</button>
+          <button class="btn ghost" id="btnResultInventory">查看库存</button>
+          <button class="btn ghost" id="btnAgain">再开一箱</button>
+          <button class="btn ghost" id="btnBack">返回</button>
+        </div>
+      </div>
+
+      <button class="opening-close" id="btnCloseOpening" aria-label="关闭">✕</button>
+    </div>
+
+    <div id="inspectScreen" class="screen inspect-screen hidden">
+      <header class="inspect-head">
+        <div class="inspect-kicker" id="inspectKicker">正在检视</div>
+        <h1 class="inspect-name" id="inspectName">—</h1>
+        <div class="inspect-sub" id="inspectTone">PLAYER</div>
+        <div class="inspect-progress" id="inspectProgress">01 / 01</div>
+        <div class="inspect-bar"><i id="inspectBar"></i></div>
+      </header>
+
+      <button class="inspect-nav inspect-nav--prev" id="btnInspectPrev" aria-label="上一个">
+        <span>‹</span>
+        <small id="inspectPrevName"></small>
+      </button>
+      <button class="inspect-nav inspect-nav--next" id="btnInspectNext" aria-label="下一个">
+        <span>›</span>
+        <small id="inspectNextName"></small>
+      </button>
+
+      <div class="inspect-stage">
+        <canvas id="cardCanvas"></canvas>
+        <div class="inspect-hint">拖动旋转 · 滚轮缩放 · 双击复位</div>
+      </div>
+
+      <footer class="inspect-bottom">
+        <div class="inspect-desc" id="inspectDesc">—</div>
+        <button class="btn ghost inspect-close" id="btnCloseInspect">关闭</button>
+      </footer>
+    </div>
+
+    <div id="rosterModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="点名册">
+      <div class="modal-panel wide">
+        <div class="modal-head">
+          <div>
+            <div class="modal-kicker">ROSTER / PHOTO CARDS</div>
+            <h2>点名册与照片</h2>
+          </div>
+          <button class="tool-btn icon" id="btnCloseRoster" aria-label="关闭">✕</button>
+        </div>
+        <p class="modal-help">
+          每个人 = 名字 + 照片 + 颜色 + 简介。照片会被压成 <b>512px 的片状 3D 卡片贴图</b>，开箱结果和检视都使用它。
+          可批量选择多张照片，文件名会自动作为名字。
+        </p>
+
+        <div class="github-config">
+          <div class="github-head">
+            <span>GitHub 私有仓库</span>
+            <button class="btn ghost btn-detect" id="btnDetectMirrors">检测镜像源</button>
+          </div>
+          <div class="github-grid">
+            <label>Owner<input id="githubOwner" placeholder="用户名或组织" /></label>
+            <label>Repo<input id="githubRepo" placeholder="仓库名" /></label>
+            <label>Branch<input id="githubBranch" placeholder="main" /></label>
+            <label>照片目录<input id="githubDir" placeholder="photos" /></label>
+            <label class="github-probe">检测路径<input id="githubProbe" placeholder="README.md" /></label>
+          </div>
+          <label class="github-proxy-label">私有仓库代理前缀<input id="githubProxy" placeholder="/api/github/" /></label>
+          <div class="mirror-status" id="mirrorStatus">私有仓库建议使用 Cloudflare Pages Function 代理，Token 只放环境变量，不进前端。</div>
+        </div>
+
+        <div class="photo-config">
+          <label>
+            GitHub 照片仓库基础 URL
+            <input id="photoBase" placeholder="https://raw.githubusercontent.com/用户名/仓库/main/photos/" />
+          </label>
+          <label>
+            照片路径模板
+            <input id="photoPattern" placeholder="{class}/{name}.jpg" />
+          </label>
+          <p>支持 <code>{class}</code>、<code>{name}</code>、<code>{no}</code>。留空则不请求远程照片，使用本地照片/首字母。</p>
+        </div>
+
+        <div class="special-config">
+          <label class="special-toggle"><input id="specialEnabled" type="checkbox" /> 启用罕见特殊物品</label>
+          <label>特殊物品名称<input id="specialName" placeholder="罕见的特殊物品" /></label>
+          <label>触发概率<input id="specialChance" type="number" min="0" max="1" step="0.001" /></label>
+          <label>图片 URL<input id="specialImage" placeholder="./img/special-rare.svg" /></label>
+          <label class="special-desc-label">简介<input id="specialDesc" placeholder="极低概率出现的特殊物品。" /></label>
+        </div>
+
+        <div class="people-editor" id="peopleEditor"></div>
+
+        <div class="editor-toolbar">
+          <button class="btn ghost" id="btnAddPerson">＋ 添加人物</button>
+          <label class="btn ghost file-label">
+            批量导入照片
+            <input id="bulkPhotos" type="file" accept="image/*" multiple hidden />
+          </label>
+          <span class="editor-count" id="editorCount">0 人</span>
+        </div>
+
+        <div class="modal-actions">
+          <button class="btn primary" id="btnSaveRoster">保存名单</button>
+          <button class="btn ghost" id="btnResetRoster">恢复默认</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="inventoryScreen" class="screen inventory-screen hidden">
+      <header class="inventory-head">
+        <button class="tool-btn inventory-back" id="btnBackFromInventory">← 箱子</button>
+        <div class="inventory-title">
+          <div class="inventory-kicker">INVENTORY / LOCAL ITEMS</div>
+          <h1>库存</h1>
+          <p>新抽到的物品会出现在这里；同一个人可以有多件不同品质。</p>
+        </div>
+        <div class="inventory-total">共 <b id="inventoryTotal">0</b> 件</div>
+      </header>
+
+      <main class="inventory-main">
+        <div class="inventory-tabs" id="inventoryTabs">
+          <button class="inv-tab active" data-quality="all">全部</button>
+          <button class="inv-tab" data-quality="legendary">传说</button>
+          <button class="inv-tab" data-quality="epic">史诗</button>
+          <button class="inv-tab" data-quality="rare">稀有</button>
+          <button class="inv-tab" data-quality="normal">普通</button>
+          <button class="inv-tab" data-quality="special">特殊</button>
+          <button class="inv-tab" data-quality="cases">箱子</button>
+        </div>
+        <div class="history-grid" id="historyGrid"></div>
+        <div class="inventory-cases" id="inventoryCases">
+          <div class="inventory-subhead"><span>可开启的箱子</span><span id="inventoryCaseCount"></span></div>
+          <div class="case-grid" id="caseInventoryGrid"></div>
+        </div>
+        <div class="empty" id="historyEmpty">还没有点名库存物品。</div>
+      </main>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <div class="context-menu hidden" id="caseMenu" role="menu">
+      <button data-action="open" role="menuitem">开箱</button>
+      <button data-action="store" role="menuitem">存入库存存储组件</button>
+      <button data-action="sell" role="menuitem">在社区市场上出售</button>
+    </div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

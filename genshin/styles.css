@@ -1562,3 +1562,50 @@ h1, h2, h3, .b-title, .wish-title h1, .inv-head h1, .result-head h1 {
   .loader-icons { font-size: 42px; gap: 10px; }
   .loader-icons-base, .loader-icons-fill { gap: 10px; }
 }
+/* Pre-buffer the meteor video before starting the wish animation */
+.video-buffer {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(circle at 50% 42%, rgba(240, 193, 90, 0.12), transparent 40%),
+    #080a10;
+  color: #f4ead2;
+}
+.wish-animation.buffering .video-buffer { display: flex; }
+.video-buffer-title {
+  font-family: "GI_ZH_Web", "GI_Global_Web", sans-serif;
+  font-size: 16px;
+  letter-spacing: 0.12em;
+}
+.video-buffer-bar {
+  width: min(360px, 64vw);
+  height: 3px;
+  margin-top: 18px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+.video-buffer-bar span {
+  display: block;
+  width: 0%;
+  height: 100%;
+  background: linear-gradient(90deg, #c6a15a, #f4d98c);
+  transition: width 0.2s linear;
+}
+.video-buffer-pct {
+  margin-top: 10px;
+  color: #c6a15a;
+  font-family: "GI_Global_Web", sans-serif;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+.video-buffer-hint {
+  margin-top: 8px;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+}

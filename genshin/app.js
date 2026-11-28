@@ -92,6 +92,9 @@ const el = {
   resultSub: $("#resultSub"),
   wishAnimation: $("#wishAnimation"),
   meteorVideo: $("#meteorVideo"),
+  videoBuffer: $("#videoBuffer"),
+  videoBufferFill: $("#videoBufferFill"),
+  videoBufferPct: $("#videoBufferPct"),
   animSplash: $("#animSplash"),
   animOrbs: $("#animOrbs"),
   animFrame: $("#animFrame"),
@@ -568,6 +571,46 @@ function starCount(record) {
   return 3;
 }
 
+function setVideoBuffer(percent) {
+  if (el.videoBufferFill) el.videoBufferFill.style.width = `${Math.max(0, Math.min(100, percent))}%`;
+  if (el.videoBufferPct) el.videoBufferPct.textContent = `${Math.round(Math.max(0, Math.min(100, percent)))}%`;
+}
+
+async function bufferVideo(url, onProgress) {
+  const res = await fetch(url, { cache: "force-cache" });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const total = Number(res.headers.get("content-length") || 0);
+  if (!res.body) return url;
+  const reader = res.body.getReader();
+  const chunks = [];
+  let received = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    received += value.length;
+    if (total) onProgress((received / total) * 100);
+    else onProgress(Math.min(94, (received / (1024 * 1024)) * 6));
+  }
+  onProgress(100);
+  return URL.createObjectURL(new Blob(chunks, { type: "video/mp4" }));
+}
+
+function waitForCanPlay(video, timeout = 2500) {
+  if (video.readyState >= 2) return Promise.resolve();
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      video.removeEventListener("canplay", finish);
+      resolve();
+    };
+    video.addEventListener("canplay", finish, { once: true });
+    setTimeout(finish, timeout);
+  });
+}
+
 function startReveal(results) {
   animResults = results;
   animRevealIndex = results.reduce(
@@ -585,9 +628,13 @@ function startReveal(results) {
   }
   el.wishAnimation.classList.remove("hidden");
   el.wishAnimation.classList.remove("flash");
+  el.wishAnimation.classList.remove("playing");
+  el.wishAnimation.classList.add("buffering");
   el.animSplash.classList.remove("show");
   el.meteorVideo.classList.remove("hidden");
+  setVideoBuffer(0);
   const flashFallback = () => {
+    el.wishAnimation.classList.remove("buffering");
     el.wishAnimation.classList.add("flash");
     setTimeout(finish, 1100);
   };
@@ -599,26 +646,41 @@ function startReveal(results) {
   const finish = () => {
     if (settled) return;
     settled = true;
+    el.wishAnimation.classList.remove("buffering");
     showSplash(animRevealIndex);
   };
   fetch("./anim/manifest.json", { cache: "no-store" })
     .then((res) => (res.ok ? res.json() : { videos: [] }))
-    .then((manifest) => {
+    .then(async (manifest) => {
       if (!Array.isArray(manifest.videos) || !manifest.videos.includes(film)) {
         flashFallback();
         return;
       }
-      el.meteorVideo.src = localVideo;
-      el.meteorVideo.currentTime = 0;
-      el.meteorVideo.onended = finish;
-      el.meteorVideo.onerror = finish;
-      el.meteorVideo.play().catch(finish);
-      setTimeout(() => {
-        if (!settled && el.meteorVideo.readyState < 2) finish();
-      }, 2500);
+      try {
+        const objectUrl = await bufferVideo(localVideo, (percent) => {
+          if (!settled) setVideoBuffer(percent);
+        });
+        if (settled) {
+          URL.revokeObjectURL(objectUrl);
+          return;
+        }
+        el.meteorVideo.src = objectUrl;
+        el.meteorVideo.currentTime = 0;
+        el.meteorVideo.onended = finish;
+        el.meteorVideo.onerror = finish;
+        await waitForCanPlay(el.meteorVideo);
+        if (settled) return;
+        await el.meteorVideo.play().catch(finish);
+        if (!settled) {
+          el.wishAnimation.classList.remove("buffering");
+          el.wishAnimation.classList.add("playing");
+        }
+      } catch (err) {
+        console.warn("meteor buffer failed", err);
+        flashFallback();
+      }
     })
     .catch(flashFallback);
-  el.wishAnimation.classList.add("playing");
 }
 
 function showSplash(index) {
@@ -653,6 +715,7 @@ function showSplash(index) {
 function finishReveal() {
   el.wishAnimation.classList.add("hidden");
   el.wishAnimation.classList.remove("playing");
+  el.wishAnimation.classList.remove("buffering");
   el.wishAnimation.classList.remove("flash");
   el.animSplash.classList.remove("show");
   el.meteorVideo.pause();

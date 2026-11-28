@@ -117,6 +117,12 @@
 
     <div id="wishAnimation" class="wish-animation hidden">
       <div class="meteor-flash"></div>
+      <div class="video-buffer" id="videoBuffer">
+        <div class="video-buffer-title">正在缓存流星视频</div>
+        <div class="video-buffer-bar"><span id="videoBufferFill"></span></div>
+        <div class="video-buffer-pct" id="videoBufferPct">0%</div>
+        <div class="video-buffer-hint">缓存完成后自动进入祈愿动画</div>
+      </div>
       <video id="meteorVideo" playsinline muted preload="auto"></video>
       <div class="anim-splash" id="animSplash">
         <div class="anim-orbs in star5" id="animOrbs"></div>

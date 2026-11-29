@@ -844,6 +844,12 @@ function showSplash(index) {
   splashTimers.push(setTimeout(clearSplashTimers, lead + SPLASH_TOTAL_AT));
 }
 
+const STAR_PATH = "M12 1.6l3.09 6.9 7.41.83-5.5 5.02 1.48 7.32L12 17.9l-6.48 3.77 1.48-7.32-5.5-5.02 7.41-.83z";
+
+function starSvg(size = 24) {
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" focusable="false"><path d="${STAR_PATH}"/></svg>`;
+}
+
 function renderSplash(index) {
   animIndex = index;
   animInSplash = true;
@@ -870,10 +876,10 @@ function renderSplash(index) {
   const stars = starCount(record);
   el.animStars.innerHTML = Array.from(
     { length: stars },
-    (_, i) => `<i style="animation-delay:${2 + i * 0.15}s">★</i>`,
+    (_, i) => `<i style="animation-delay:${2 + i * 0.15}s">${starSvg()}</i>`,
   ).join("");
   if (el.animIcon) {
-    el.animIcon.textContent = stars >= 5 ? "✦" : stars === 4 ? "✧" : "·";
+    el.animIcon.innerHTML = starSvg(48);
   }
   el.animSplash.classList.remove("star5", "star4", "star3");
   el.animSplash.classList.add(`star${stars}`);

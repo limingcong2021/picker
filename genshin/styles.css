@@ -2081,15 +2081,15 @@ h1, h2, h3, .b-title, .wish-title h1, .inv-head h1, .result-head h1 {
 .anim-burst::after {
   content: '';
   position: absolute;
-  inset: -10%;
+  inset: -32%;
   background: repeating-conic-gradient(
     from 0deg at 50% 48%,
-    var(--burst-tone, #b388ff) 0deg 1.4deg,
-    transparent 1.4deg 13deg
+    var(--burst-tone, #b388ff) 0deg 1deg,
+    transparent 1deg 15.5deg
   );
-  -webkit-mask-image: radial-gradient(circle at 50% 48%, transparent 10%, #000 26%, #000 42%, transparent 64%);
-  mask-image: radial-gradient(circle at 50% 48%, transparent 10%, #000 26%, #000 42%, transparent 64%);
-  filter: blur(1.6px);
+  -webkit-mask-image: radial-gradient(circle at 50% 48%, transparent 8%, #000 22%, #000 50%, transparent 88%);
+  mask-image: radial-gradient(circle at 50% 48%, transparent 8%, #000 22%, #000 50%, transparent 88%);
+  filter: blur(1.2px);
   opacity: 0;
   pointer-events: none;
 }
@@ -2155,3 +2155,4 @@ h1, h2, h3, .b-title, .wish-title h1, .inv-head h1, .result-head h1 {
 }
 .sfx-toggle:hover { background: rgba(255, 255, 255, 0.14); }
 .sfx-toggle[aria-pressed="false"] { opacity: 0.55; }
+

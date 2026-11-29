@@ -564,6 +564,8 @@ let animResults = [];
 let animIndex = 0;
 let animRevealIndex = 0;
 let animInSplash = false;
+let animQueue = [];
+let animQueuePos = 0;
 
 function starCount(record) {
   if (record.quality === "five" || record.quality === "special") return 5;
@@ -577,23 +579,29 @@ function setVideoBuffer(percent) {
 }
 
 async function bufferVideo(url, onProgress) {
-  const res = await fetch(url, { cache: "force-cache" });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const total = Number(res.headers.get("content-length") || 0);
-  if (!res.body) return url;
-  const reader = res.body.getReader();
-  const chunks = [];
-  let received = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    received += value.length;
-    if (total) onProgress((received / total) * 100);
-    else onProgress(Math.min(94, (received / (1024 * 1024)) * 6));
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30000);
+  try {
+    const res = await fetch(url, { cache: "force-cache", signal: controller.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const total = Number(res.headers.get("content-length") || 0);
+    if (!res.body) return url;
+    const reader = res.body.getReader();
+    const chunks = [];
+    let received = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      received += value.length;
+      if (total) onProgress((received / total) * 100);
+      else onProgress(Math.min(94, (received / (1024 * 1024)) * 6));
+    }
+    onProgress(100);
+    return URL.createObjectURL(new Blob(chunks, { type: "video/mp4" }));
+  } finally {
+    clearTimeout(timer);
   }
-  onProgress(100);
-  return URL.createObjectURL(new Blob(chunks, { type: "video/mp4" }));
 }
 
 function waitForCanPlay(video, timeout = 2500) {
@@ -619,6 +627,14 @@ function startReveal(results) {
   );
   animIndex = animRevealIndex;
   animInSplash = false;
+  {
+    const order = results.map((record, index) => ({ index, stars: starCount(record) }));
+    const noble = order.filter((item) => item.stars >= 4);
+    const queue = (noble.length ? noble : order.slice(0, 1)).sort((a, b) => b.stars - a.stars || a.index - b.index);
+    animQueue = queue.map((item) => item.index);
+    animQueuePos = 0;
+    if (animQueue.length) animRevealIndex = animQueue[0];
+  }
   if (!results.length) {
     showResults(results);
     return;
@@ -725,6 +741,11 @@ function finishReveal() {
 function advanceReveal() {
   if (!animInSplash) {
     showSplash(animRevealIndex);
+    return;
+  }
+  if (animQueuePos + 1 < animQueue.length) {
+    animQueuePos += 1;
+    showSplash(animQueue[animQueuePos]);
     return;
   }
   finishReveal();

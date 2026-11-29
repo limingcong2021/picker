@@ -899,7 +899,8 @@ function showResults(results) {
         ? `<img class="result-photo" src="${escapeHtml(candidates[0])}" data-fallbacks="${escapeHtml(JSON.stringify(candidates.slice(1)))}" alt="" onerror="window.__photoFallback(this)" />`
         : `<div class="result-fallback">${escapeHtml(initials(record.name))}</div>`;
       const stars = record.quality === "five" || record.quality === "special" ? 5 : record.quality === "four" ? 4 : 3;
-      return `<article class="result-card" data-result="${index}" style="--tone:${quality.color};--tone-glow:${quality.glow};animation-delay:${index * 0.04}s">
+      const qKey = stars >= 5 ? "five" : stars === 4 ? "four" : "three";
+      return `<article class="result-card q-${qKey}" data-result="${index}" style="--tone:${quality.color};--tone-glow:${quality.glow};animation-delay:${index * 0.04}s">
         ${photo}
         <div class="result-stars">${"★".repeat(stars)}</div>
         <div class="result-name">${escapeHtml(record.name)}</div>

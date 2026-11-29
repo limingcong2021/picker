@@ -604,6 +604,39 @@ async function bufferVideo(url, onProgress) {
   }
 }
 
+const animCache = new Map();
+let animPreloadPromise = null;
+
+async function preloadAnimVideos() {
+  if (animPreloadPromise) return animPreloadPromise;
+  animPreloadPromise = (async () => {
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection || {};
+    if (conn.saveData || String(conn.effectiveType || "").includes("2g")) return;
+    let manifest = { videos: [] };
+    try {
+      const res = await fetch("./anim/manifest.json", { cache: "no-store" });
+      if (res.ok) manifest = await res.json();
+    } catch {
+      return;
+    }
+    const films = Array.isArray(manifest.videos) ? manifest.videos : [];
+    const queue = films.filter((film) => !animCache.has(film));
+    const worker = async () => {
+      while (queue.length) {
+        const film = queue.shift();
+        try {
+          const url = await bufferVideo(`./anim/${film}`, () => {});
+          animCache.set(film, url);
+        } catch (err) {
+          console.warn("anim preload failed", film, err);
+        }
+      }
+    };
+    await Promise.all([worker(), worker()]);
+  })();
+  return animPreloadPromise;
+}
+
 function waitForCanPlay(video, timeout = 2500) {
   if (video.readyState >= 2) return Promise.resolve();
   return new Promise((resolve) => {
@@ -643,10 +676,9 @@ function prepareReveal(results) {
   el.wishAnimation.classList.remove("hidden");
   el.wishAnimation.classList.remove("flash");
   el.wishAnimation.classList.remove("playing");
-  el.wishAnimation.classList.add("buffering");
+  el.wishAnimation.classList.remove("buffering");
   el.animSplash.classList.remove("show");
   el.meteorVideo.classList.remove("hidden");
-  setVideoBuffer(0);
   return true;
 }
 
@@ -664,6 +696,11 @@ function startReveal(results) {
   const single = results.length === 1;
   const film = `${highest}star-${single ? "single" : "multi"}.mp4`;
   const localVideo = `./anim/${film}`;
+  const cachedUrl = animCache.get(film);
+  if (!cachedUrl) {
+    el.wishAnimation.classList.add("buffering");
+    setVideoBuffer(0);
+  }
   let settled = false;
   const finish = () => {
     if (settled) return;
@@ -679,11 +716,11 @@ function startReveal(results) {
         return;
       }
       try {
-        const objectUrl = await bufferVideo(localVideo, (percent) => {
+        const objectUrl = cachedUrl || await bufferVideo(localVideo, (percent) => {
           if (!settled) setVideoBuffer(percent);
         });
         if (settled) {
-          URL.revokeObjectURL(objectUrl);
+          if (!cachedUrl) URL.revokeObjectURL(objectUrl);
           return;
         }
         el.meteorVideo.src = objectUrl;
@@ -1306,6 +1343,9 @@ async function init() {
   }
   setLoading(100, "");
   setTimeout(() => el.loadingScreen.classList.add("hide"), 650);
+  setTimeout(() => {
+    preloadAnimVideos();
+  }, 900);
 }
 
 function debugReveal(results) {
@@ -1337,6 +1377,9 @@ function debugState() {
 window.__wishroll = {
   state, doWish, openWish, openInventory, openInspect, renderBanners, finishReveal,
   debugReveal, debugAdvance, debugState,
+  preloadAnimVideos,
+  animPreloadStarted: () => Boolean(animPreloadPromise),
+  animCacheSize: () => animCache.size,
 };
 init();
 

@@ -576,6 +576,8 @@ function wishOnce(banner, seenThisRoll = null) {
 }
 
 function doWish(count) {
+  unlockAudio();
+  playSfx("roll", 0.5);
   const banner = currentBanner();
   if (!bannerPeople(banner).length) {
     toast("这个祈愿池没有人物");
@@ -787,7 +789,6 @@ function startReveal(results) {
         el.meteorVideo.onerror = finish;
         await waitForCanPlay(el.meteorVideo);
         if (settled) return;
-        playSfx("roll", 0.5);
         await el.meteorVideo.play().catch(finish);
         if (!settled) {
           el.wishAnimation.classList.remove("buffering");
@@ -915,6 +916,32 @@ function preloadSfx() {
   });
 }
 
+let audioUnlocked = false;
+let sfxHintShown = false;
+
+function unlockAudio() {
+  if (audioUnlocked) return;
+  audioUnlocked = true;
+  if (!SFX_NAMES.length) return;
+  preloadSfx();
+  SFX_NAMES.forEach((name) => {
+    const pool = sfxPools[name];
+    if (!pool || !pool[0]) return;
+    const audio = pool[0];
+    const wasMuted = audio.muted;
+    audio.muted = true;
+    audio.play()
+      .then(() => {
+        audio.pause();
+        audio.currentTime = 0;
+        audio.muted = wasMuted;
+      })
+      .catch(() => {
+        audio.muted = wasMuted;
+      });
+  });
+}
+
 function playSfx(name, volume = 0.6) {
   if (isMuted()) return;
   try {
@@ -927,8 +954,14 @@ function playSfx(name, volume = 0.6) {
     } catch {
       // 尚未可 seek 时忽略
     }
-    audio.volume = volume;
-    audio.play().catch(() => {});
+    audio.volume = Math.max(0.1, Math.min(1, volume));
+    audio.play().catch((err) => {
+      audioUnlocked = false;
+      if (err && err.name === "NotAllowedError" && !sfxHintShown) {
+        sfxHintShown = true;
+        toast("浏览器拦截了自动播放，点一下页面任意处即可开启音效");
+      }
+    });
   } catch {
     // 音效失败不影响动画
   }
@@ -1579,6 +1612,8 @@ window.__wishroll = {
   animCacheSize: () => animCache.size,
 };
 init();
+
+
 
 
 

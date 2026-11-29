@@ -619,7 +619,7 @@ function waitForCanPlay(video, timeout = 2500) {
   });
 }
 
-function startReveal(results) {
+function prepareReveal(results) {
   animResults = results;
   animRevealIndex = results.reduce(
     (best, record, index) => (starCount(record) > starCount(results[best]) ? index : best),
@@ -635,10 +635,8 @@ function startReveal(results) {
     animQueuePos = 0;
     if (animQueue.length) animRevealIndex = animQueue[0];
   }
-  if (!results.length) {
-    showResults(results);
-    return;
-  }
+  clearSplashTimers();
+  if (!results.length) return false;
   for (const screen of [el.bannerScreen, el.wishScreen, el.resultScreen, el.inventoryScreen, el.inspectScreen]) {
     screen.classList.add("hidden");
   }
@@ -649,6 +647,14 @@ function startReveal(results) {
   el.animSplash.classList.remove("show");
   el.meteorVideo.classList.remove("hidden");
   setVideoBuffer(0);
+  return true;
+}
+
+function startReveal(results) {
+  if (!prepareReveal(results)) {
+    showResults(results);
+    return;
+  }
   const flashFallback = () => {
     el.wishAnimation.classList.remove("buffering");
     el.wishAnimation.classList.add("flash");
@@ -699,8 +705,57 @@ function startReveal(results) {
     .catch(flashFallback);
 }
 
+const ELEMENT_COLORS = {
+  水: "#4fc3f7", 火: "#ff7043", 雷: "#b388ff", 冰: "#81d4fa", 岩: "#ffca28", 风: "#80cbc4", 草: "#9ccc65",
+  water: "#4fc3f7", fire: "#ff7043", electro: "#b388ff", cryo: "#81d4fa", geo: "#ffca28", anemo: "#80cbc4", dendro: "#9ccc65",
+};
+const SPLASH_MIN_CLICK_MS = 1200;
+let splashTimers = [];
+let splashReadyAt = 0;
+let splashBusy = false;
+
+function clearSplashTimers() {
+  splashTimers.forEach(clearTimeout);
+  splashTimers = [];
+  splashBusy = false;
+  el.animSplash.classList.remove("transitioning", "burst", "flash");
+}
+
+function burstTone(record) {
+  const key = record.element;
+  if (key && ELEMENT_COLORS[key]) return ELEMENT_COLORS[key];
+  const stars = starCount(record);
+  return stars >= 5 ? "#f0c15a" : stars === 4 ? "#b184f5" : "#6e9bd8";
+}
+
 function showSplash(index) {
   if (el.wishAnimation.classList.contains("hidden")) return;
+  const record = animResults[index];
+  if (!record) return finishReveal();
+  clearSplashTimers();
+  splashBusy = true;
+  splashReadyAt = Date.now() + 1000 + SPLASH_MIN_CLICK_MS;
+  const wasShowing = el.animSplash.classList.contains("show");
+  if (!wasShowing) {
+    renderSplash(index);
+    el.animSplash.style.setProperty("--burst-tone", burstTone(record));
+    el.animSplash.classList.add("burst");
+    splashTimers.push(setTimeout(() => el.animSplash.classList.add("flash"), 360));
+    splashTimers.push(setTimeout(() => clearSplashTimers(), 1000));
+    return;
+  }
+  el.animSplash.classList.add("transitioning");
+  splashTimers.push(setTimeout(() => {
+    el.animSplash.classList.remove("transitioning");
+    renderSplash(index);
+    el.animSplash.style.setProperty("--burst-tone", burstTone(record));
+    el.animSplash.classList.add("burst");
+  }, 250));
+  splashTimers.push(setTimeout(() => el.animSplash.classList.add("flash"), 250 + 360));
+  splashTimers.push(setTimeout(() => clearSplashTimers(), 1150));
+}
+
+function renderSplash(index) {
   animIndex = index;
   animInSplash = true;
   const record = animResults[index];
@@ -712,12 +767,16 @@ function showSplash(index) {
   const quality = qualityFor(record.quality || "three");
   el.animSplash.style.setProperty("--anim-tone", quality.color);
   el.animFallback.textContent = initials(record.name);
-  el.animArt.style.display = "";
   el.animArt.onerror = () => {
     el.animArt.style.display = "none";
   };
-  el.animArt.src = candidates[0] || "";
-  if (!candidates[0]) el.animArt.style.display = "none";
+  if (candidates[0]) {
+    el.animArt.style.display = "";
+    el.animArt.src = candidates[0];
+  } else {
+    el.animArt.removeAttribute("src");
+    el.animArt.style.display = "none";
+  }
   el.animName.textContent = record.name;
   el.animStars.textContent = "★".repeat(starCount(record));
   el.animStars.style.color = "#f7cf33";
@@ -729,6 +788,7 @@ function showSplash(index) {
 }
 
 function finishReveal() {
+  clearSplashTimers();
   el.wishAnimation.classList.add("hidden");
   el.wishAnimation.classList.remove("playing");
   el.wishAnimation.classList.remove("buffering");
@@ -743,6 +803,7 @@ function advanceReveal() {
     showSplash(animRevealIndex);
     return;
   }
+  if (splashBusy || Date.now() < splashReadyAt) return;
   if (animQueuePos + 1 < animQueue.length) {
     animQueuePos += 1;
     showSplash(animQueue[animQueuePos]);
@@ -1247,6 +1308,35 @@ async function init() {
   setTimeout(() => el.loadingScreen.classList.add("hide"), 650);
 }
 
-window.__wishroll = { state, doWish, openWish, openInventory, openInspect, renderBanners, finishReveal };
+function debugReveal(results) {
+  if (!prepareReveal(results)) {
+    showResults(results);
+    return;
+  }
+  el.wishAnimation.classList.remove("buffering");
+  showSplash(animQueue[0] ?? animRevealIndex);
+}
+
+function debugAdvance() {
+  splashBusy = false;
+  splashReadyAt = 0;
+  advanceReveal();
+}
+
+function debugState() {
+  return {
+    queue: [...animQueue],
+    pos: animQueuePos,
+    name: el.animName.textContent,
+    classes: el.animSplash.className,
+    animationHidden: el.wishAnimation.classList.contains("hidden"),
+    resultVisible: !el.resultScreen.classList.contains("hidden"),
+  };
+}
+
+window.__wishroll = {
+  state, doWish, openWish, openInventory, openInspect, renderBanners, finishReveal,
+  debugReveal, debugAdvance, debugState,
+};
 init();
 

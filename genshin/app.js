@@ -618,14 +618,25 @@ function setVideoBuffer(percent) {
   if (el.videoBufferPct) el.videoBufferPct.textContent = `${Math.round(Math.max(0, Math.min(100, percent)))}%`;
 }
 
-async function bufferVideo(url, onProgress, timeout = 150000) {
+const ANIM_CACHE = "rollcall-genshin-anim-v1";
+
+async function openAnimCache() {
+  try {
+    if (typeof caches === "undefined") return null;
+    return await caches.open(ANIM_CACHE);
+  } catch {
+    return null;
+  }
+}
+
+async function bufferVideoBlob(url, onProgress, timeout = 150000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
     const res = await fetch(url, { cache: "force-cache", signal: controller.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const total = Number(res.headers.get("content-length") || 0);
-    if (!res.body) return url;
+    if (!res.body) return null;
     const reader = res.body.getReader();
     const chunks = [];
     let received = 0;
@@ -638,10 +649,15 @@ async function bufferVideo(url, onProgress, timeout = 150000) {
       else onProgress(Math.min(94, (received / (1024 * 1024)) * 6));
     }
     onProgress(100);
-    return URL.createObjectURL(new Blob(chunks, { type: "video/mp4" }));
+    return new Blob(chunks, { type: "video/mp4" });
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function bufferVideo(url, onProgress, timeout = 150000) {
+  const blob = await bufferVideoBlob(url, onProgress, timeout);
+  return blob ? URL.createObjectURL(blob) : url;
 }
 
 const animCache = new Map();
@@ -649,31 +665,63 @@ const animInflight = new Map();
 let animPreloadPromise = null;
 let animProgressSink = null;
 
-function loadAnimFilm(film) {
+function loadAnimFilm(film, onProgress) {
   if (animCache.has(film)) return Promise.resolve(animCache.get(film));
   if (animInflight.has(film)) return animInflight.get(film);
-  const task = bufferVideo(`./anim/${film}`, (percent) => {
-    if (animProgressSink) animProgressSink(percent);
-  })
-    .then((url) => {
-      animCache.set(film, url);
-      return url;
+  const url = `./anim/${film}`;
+  const task = (async () => {
+    const cache = await openAnimCache();
+    if (cache) {
+      try {
+        const hit = await cache.match(url);
+        if (hit) {
+          const cached = await hit.blob();
+          if (cached && cached.size > 0) {
+            if (onProgress) onProgress(100);
+            return URL.createObjectURL(cached);
+          }
+        }
+      } catch {
+        // 缓存读取失败则回退到网络
+      }
+    }
+    const blob = await bufferVideoBlob(url, (percent) => {
+      if (onProgress) onProgress(percent);
+      if (animProgressSink) animProgressSink(percent);
+    });
+    if (!blob) return url;
+    if (cache) {
+      try {
+        await cache.put(url, new Response(blob, { headers: { "Content-Type": "video/mp4" } }));
+      } catch {
+        // 存储失败不影响播放
+      }
+    }
+    return URL.createObjectURL(blob);
+  })()
+    .then((result) => {
+      animCache.set(film, result);
+      return result;
     })
     .finally(() => animInflight.delete(film));
   animInflight.set(film, task);
   return task;
 }
 
-async function preloadAnimVideos() {
+async function preloadAnimVideos(onProgress) {
   if (animPreloadPromise) return animPreloadPromise;
   animPreloadPromise = (async () => {
     const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection || {};
-    if (conn.saveData || String(conn.effectiveType || "").includes("2g")) return;
+    if (conn.saveData || String(conn.effectiveType || "").includes("2g")) {
+      if (onProgress) onProgress(100);
+      return;
+    }
     let manifest = { videos: [] };
     try {
       const res = await fetch("./anim/manifest.json", { cache: "no-store" });
       if (res.ok) manifest = await res.json();
     } catch {
+      if (onProgress) onProgress(100);
       return;
     }
     const available = Array.isArray(manifest.videos) ? manifest.videos : [];
@@ -682,15 +730,32 @@ async function preloadAnimVideos() {
       ...priority.filter((film) => available.includes(film)),
       ...available.filter((film) => !priority.includes(film)),
     ];
-    for (const film of films) {
+    let cachedCount = 0;
+    for (let index = 0; index < films.length; index += 1) {
+      const film = films[index];
+      const report = (percent) => {
+        if (!onProgress || !films.length) return;
+        const overall = ((index + Math.max(0, Math.min(100, percent)) / 100) / films.length) * 100;
+        onProgress(overall);
+      };
       for (let attempt = 0; attempt < 2; attempt += 1) {
         try {
-          await loadAnimFilm(film);
+          await loadAnimFilm(film, report);
+          cachedCount += 1;
           break;
         } catch (err) {
           if (attempt === 1) console.warn("anim preload failed", film, err);
           else await new Promise((resolve) => setTimeout(resolve, 800));
         }
+      }
+      if (onProgress) onProgress(((index + 1) / films.length) * 100);
+    }
+    if (onProgress) onProgress(100);
+    if (cachedCount) {
+      try {
+        localStorage.setItem("rollcall-genshin:anim-cached", String(Date.now()));
+      } catch {
+        // 忽略
       }
     }
   })();
@@ -1561,11 +1626,15 @@ async function init() {
   if (github.owner && github.repo && !github.preferred) {
     setTimeout(() => detectGithubMirrors(true), 800);
   }
+  setLoading(84, "下载视频素材");
+  await Promise.race([
+    preloadAnimVideos((percent) => {
+      setLoading(84 + Math.round(percent * 0.14), "下载视频素材");
+    }),
+    new Promise((resolve) => setTimeout(resolve, 75000)),
+  ]);
   setLoading(100, "");
   setTimeout(() => el.loadingScreen.classList.add("hide"), 650);
-  setTimeout(() => {
-    preloadAnimVideos();
-  }, 900);
   preloadSfx();
   setMuted(isMuted());
   if (el.sfxToggle) {

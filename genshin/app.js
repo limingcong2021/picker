@@ -578,9 +578,9 @@ function setVideoBuffer(percent) {
   if (el.videoBufferPct) el.videoBufferPct.textContent = `${Math.round(Math.max(0, Math.min(100, percent)))}%`;
 }
 
-async function bufferVideo(url, onProgress) {
+async function bufferVideo(url, onProgress, timeout = 150000) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30000);
+  const timer = setTimeout(() => controller.abort(), timeout);
   try {
     const res = await fetch(url, { cache: "force-cache", signal: controller.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -605,7 +605,24 @@ async function bufferVideo(url, onProgress) {
 }
 
 const animCache = new Map();
+const animInflight = new Map();
 let animPreloadPromise = null;
+let animProgressSink = null;
+
+function loadAnimFilm(film) {
+  if (animCache.has(film)) return Promise.resolve(animCache.get(film));
+  if (animInflight.has(film)) return animInflight.get(film);
+  const task = bufferVideo(`./anim/${film}`, (percent) => {
+    if (animProgressSink) animProgressSink(percent);
+  })
+    .then((url) => {
+      animCache.set(film, url);
+      return url;
+    })
+    .finally(() => animInflight.delete(film));
+  animInflight.set(film, task);
+  return task;
+}
 
 async function preloadAnimVideos() {
   if (animPreloadPromise) return animPreloadPromise;
@@ -619,20 +636,23 @@ async function preloadAnimVideos() {
     } catch {
       return;
     }
-    const films = Array.isArray(manifest.videos) ? manifest.videos : [];
-    const queue = films.filter((film) => !animCache.has(film));
-    const worker = async () => {
-      while (queue.length) {
-        const film = queue.shift();
+    const available = Array.isArray(manifest.videos) ? manifest.videos : [];
+    const priority = ["4star-multi.mp4", "5star-multi.mp4", "3star-single.mp4", "4star-single.mp4", "5star-single.mp4"];
+    const films = [
+      ...priority.filter((film) => available.includes(film)),
+      ...available.filter((film) => !priority.includes(film)),
+    ];
+    for (const film of films) {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
         try {
-          const url = await bufferVideo(`./anim/${film}`, () => {});
-          animCache.set(film, url);
+          await loadAnimFilm(film);
+          break;
         } catch (err) {
-          console.warn("anim preload failed", film, err);
+          if (attempt === 1) console.warn("anim preload failed", film, err);
+          else await new Promise((resolve) => setTimeout(resolve, 800));
         }
       }
-    };
-    await Promise.all([worker(), worker()]);
+    }
   })();
   return animPreloadPromise;
 }
@@ -688,6 +708,7 @@ function startReveal(results) {
     return;
   }
   const flashFallback = () => {
+    animProgressSink = null;
     el.wishAnimation.classList.remove("buffering");
     el.wishAnimation.classList.add("flash");
     setTimeout(finish, 1100);
@@ -695,7 +716,6 @@ function startReveal(results) {
   const highest = Math.max(...results.map(starCount));
   const single = results.length === 1;
   const film = `${highest}star-${single ? "single" : "multi"}.mp4`;
-  const localVideo = `./anim/${film}`;
   const cachedUrl = animCache.get(film);
   if (!cachedUrl) {
     el.wishAnimation.classList.add("buffering");
@@ -705,6 +725,7 @@ function startReveal(results) {
   const finish = () => {
     if (settled) return;
     settled = true;
+    animProgressSink = null;
     el.wishAnimation.classList.remove("buffering");
     showSplash(animRevealIndex);
   };
@@ -716,13 +737,12 @@ function startReveal(results) {
         return;
       }
       try {
-        const objectUrl = cachedUrl || await bufferVideo(localVideo, (percent) => {
+        if (!cachedUrl) animProgressSink = (percent) => {
           if (!settled) setVideoBuffer(percent);
-        });
-        if (settled) {
-          if (!cachedUrl) URL.revokeObjectURL(objectUrl);
-          return;
-        }
+        };
+        const objectUrl = cachedUrl || await loadAnimFilm(film);
+        animProgressSink = null;
+        if (settled) return;
         el.meteorVideo.src = objectUrl;
         el.meteorVideo.currentTime = 0;
         el.meteorVideo.onended = finish;
@@ -825,6 +845,7 @@ function renderSplash(index) {
 }
 
 function finishReveal() {
+  animProgressSink = null;
   clearSplashTimers();
   el.wishAnimation.classList.add("hidden");
   el.wishAnimation.classList.remove("playing");

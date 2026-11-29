@@ -1,0 +1,54 @@
+{
+  "name": "rollcall-desktop",
+  "version": "1.0.0",
+  "description": "祈愿点名 / CS2 开箱 离线客户端",
+  "type": "module",
+  "main": "main.mjs",
+  "author": "limingcong2021",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win portable",
+    "dist:dir": "electron-builder --win --dir"
+  },
+  "devDependencies": {
+    "electron": "^32.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "xyz.201106.picker.desktop",
+    "productName": "RollcallPicker",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.mjs",
+      "server.mjs",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../../rollcall-upload",
+        "to": "site",
+        "filter": [
+          "index.html",
+          "case/**/*",
+          "genshin/**/*",
+          "!**/*.map"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        "portable"
+      ],
+      "artifactName": "RollcallPicker-${version}-portable.exe"
+    },
+    "portable": {
+      "artifactName": "RollcallPicker-${version}-portable.exe"
+    },
+    "asar": true,
+    "compression": "maximum"
+  }
+}

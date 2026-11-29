@@ -629,9 +629,92 @@ async function openAnimCache() {
   }
 }
 
-async function bufferVideoBlob(url, onProgress, timeout = 150000) {
+const ANIM_SOURCE_KEY = "rollcall-genshin:anim-source";
+const ANIM_MIN_SPEED = 40000;
+const ANIM_SLOW_WINDOW = 5000;
+
+function rememberedAnimSource() {
+  try {
+    return localStorage.getItem(ANIM_SOURCE_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+function rememberAnimSource(url) {
+  try {
+    localStorage.setItem(ANIM_SOURCE_KEY, url);
+  } catch {
+    // 忽略存储失败
+  }
+}
+
+async function probeSourceSpeed(url, bytes = 262144, timeout = 7000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
+  const started = performance.now();
+  try {
+    const res = await fetch(url, {
+      cache: "no-store",
+      signal: controller.signal,
+      headers: { Range: `bytes=0-${bytes - 1}` },
+    });
+    if (!res.ok && res.status !== 206) return 0;
+    if (!res.body) return 0;
+    const reader = res.body.getReader();
+    let got = 0;
+    while (got < bytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      got += value.length;
+    }
+    const seconds = Math.max(0.05, (performance.now() - started) / 1000);
+    try {
+      reader.cancel();
+    } catch {
+      // 忽略
+    }
+    return got / seconds;
+  } catch {
+    return 0;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+let animSourceRankPromise = null;
+
+function rankAnimSources(film) {
+  if (animSourceRankPromise) return animSourceRankPromise;
+  animSourceRankPromise = (async () => {
+    const sources = animSources(film);
+    if (sources.length <= 1) return sources;
+    const remembered = rememberedAnimSource();
+    const scored = await Promise.all(
+      sources.map(async (url, index) => ({
+        url,
+        index,
+        speed: await probeSourceSpeed(url),
+      })),
+    );
+    const usable = scored.filter((item) => item.speed > 0);
+    if (!usable.length) return sources;
+    usable.sort((a, b) => {
+      if (a.url === remembered) return -1;
+      if (b.url === remembered) return 1;
+      return b.speed - a.speed || a.index - b.index;
+    });
+    const ranked = usable.map((item) => item.url);
+    const rest = sources.filter((url) => !ranked.includes(url));
+    return [...ranked, ...rest];
+  })().catch(() => animSources(film));
+  return animSourceRankPromise;
+}
+
+async function bufferVideoBlob(url, onProgress, timeout = 300000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  const started = performance.now();
   try {
     const res = await fetch(url, { cache: "force-cache", signal: controller.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -645,8 +728,13 @@ async function bufferVideoBlob(url, onProgress, timeout = 150000) {
       if (done) break;
       chunks.push(value);
       received += value.length;
+      const elapsed = (performance.now() - started) / 1000;
       if (total) onProgress((received / total) * 100);
       else onProgress(Math.min(94, (received / (1024 * 1024)) * 6));
+      if (elapsed > ANIM_SLOW_WINDOW && received / elapsed < ANIM_MIN_SPEED) {
+        controller.abort();
+        throw new Error(`slow source: ${Math.round((received / elapsed) / 1024)}KB/s`);
+      }
     }
     onProgress(100);
     return new Blob(chunks, { type: "video/mp4" });
@@ -655,7 +743,7 @@ async function bufferVideoBlob(url, onProgress, timeout = 150000) {
   }
 }
 
-async function bufferVideo(url, onProgress, timeout = 150000) {
+async function bufferVideo(url, onProgress, timeout = 300000) {
   const blob = await bufferVideoBlob(url, onProgress, timeout);
   return blob ? URL.createObjectURL(blob) : url;
 }
@@ -711,7 +799,7 @@ function loadAnimFilm(film, onProgress) {
         // 缓存读取失败则回退到网络
       }
     }
-    const sources = animSources(film);
+    const sources = await rankAnimSources(film);
     let blob = null;
     let lastError = null;
     for (const source of sources) {
@@ -720,7 +808,10 @@ function loadAnimFilm(film, onProgress) {
           if (onProgress) onProgress(percent);
           if (animProgressSink) animProgressSink(percent);
         });
-        if (blob && blob.size > 0) break;
+        if (blob && blob.size > 0) {
+          rememberAnimSource(source);
+          break;
+        }
         blob = null;
       } catch (err) {
         lastError = err;

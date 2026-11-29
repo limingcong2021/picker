@@ -102,6 +102,7 @@ const el = {
   animArt: $("#animArt"),
   animName: $("#animName"),
   animStars: $("#animStars"),
+  animIcon: $("#animIcon"),
   animSub: $("#animSub"),
   btnAnimSkip: $("#btnAnimSkip"),
   inventoryGrid: $("#inventoryGrid"),
@@ -869,10 +870,13 @@ function renderSplash(index) {
   const stars = starCount(record);
   el.animStars.innerHTML = Array.from(
     { length: stars },
-    (_, i) => `<span style="animation-delay:${1.72 + i * 0.13}s">★</span>`,
+    (_, i) => `<i style="animation-delay:${2 + i * 0.15}s">★</i>`,
   ).join("");
-  el.animStars.style.color = "#f7cf33";
-  el.animSplash.style.setProperty("--stars", String(stars));
+  if (el.animIcon) {
+    el.animIcon.textContent = stars >= 5 ? "✦" : stars === 4 ? "✧" : "·";
+  }
+  el.animSplash.classList.remove("star5", "star4", "star3");
+  el.animSplash.classList.add(`star${stars}`);
   el.animSub.textContent = record.class ? `${classLabel(record.class)} · ${record.bannerLabel || "祈愿"}` : "特殊物品";
   el.animOrbs.className = `anim-orbs in star${starCount(record)}`;
   el.animSplash.classList.remove("settled");

@@ -665,15 +665,41 @@ const animInflight = new Map();
 let animPreloadPromise = null;
 let animProgressSink = null;
 
+function animMirrorPath(film) {
+  const segment = (location.pathname.replace(/\/+$/, "").split("/").pop() || "").trim();
+  const prefix = segment && segment !== "picker" && !segment.includes(".") ? `${segment}/` : "genshin/";
+  return `${prefix}anim/${film}`;
+}
+
+function animSources(film) {
+  const local = `./anim/${film}`;
+  const list = [local];
+  const github = githubConfig();
+  if (github.owner && github.repo) {
+    const path = animMirrorPath(film);
+    const mirrors = github.mirrors.map((mirror) => ({
+      name: mirror.name,
+      url: mirrorUrl(mirror.template, path),
+    }));
+    mirrors.sort((a, b) => {
+      if (a.name === github.preferred) return -1;
+      if (b.name === github.preferred) return 1;
+      return 0;
+    });
+    for (const mirror of mirrors) list.push(mirror.url);
+  }
+  return [...new Set(list.filter(Boolean))];
+}
+
 function loadAnimFilm(film, onProgress) {
   if (animCache.has(film)) return Promise.resolve(animCache.get(film));
   if (animInflight.has(film)) return animInflight.get(film);
-  const url = `./anim/${film}`;
+  const localUrl = `./anim/${film}`;
   const task = (async () => {
     const cache = await openAnimCache();
     if (cache) {
       try {
-        const hit = await cache.match(url);
+        const hit = await cache.match(localUrl);
         if (hit) {
           const cached = await hit.blob();
           if (cached && cached.size > 0) {
@@ -685,14 +711,26 @@ function loadAnimFilm(film, onProgress) {
         // 缓存读取失败则回退到网络
       }
     }
-    const blob = await bufferVideoBlob(url, (percent) => {
-      if (onProgress) onProgress(percent);
-      if (animProgressSink) animProgressSink(percent);
-    });
-    if (!blob) return url;
+    const sources = animSources(film);
+    let blob = null;
+    let lastError = null;
+    for (const source of sources) {
+      try {
+        blob = await bufferVideoBlob(source, (percent) => {
+          if (onProgress) onProgress(percent);
+          if (animProgressSink) animProgressSink(percent);
+        });
+        if (blob && blob.size > 0) break;
+        blob = null;
+      } catch (err) {
+        lastError = err;
+        blob = null;
+      }
+    }
+    if (!blob) throw lastError || new Error(`anim unavailable: ${film}`);
     if (cache) {
       try {
-        await cache.put(url, new Response(blob, { headers: { "Content-Type": "video/mp4" } }));
+        await cache.put(localUrl, new Response(blob, { headers: { "Content-Type": "video/mp4" } }));
       } catch {
         // 存储失败不影响播放
       }
@@ -1629,12 +1667,9 @@ async function init() {
     setTimeout(() => detectGithubMirrors(true), 800);
   }
   setLoading(84, "下载视频素材");
-  await Promise.race([
-    preloadAnimVideos((percent) => {
-      setLoading(84 + Math.round(percent * 0.14), "下载视频素材");
-    }),
-    new Promise((resolve) => setTimeout(resolve, 75000)),
-  ]);
+  await preloadAnimVideos((percent) => {
+    setLoading(84 + Math.round(percent * 0.14), "下载视频素材");
+  });
   setLoading(100, "");
   setTimeout(() => el.loadingScreen.classList.add("hide"), 650);
   preloadSfx();
@@ -1681,6 +1716,7 @@ window.__wishroll = {
   preloadAnimVideos,
   animPreloadStarted: () => Boolean(animPreloadPromise),
   animCacheSize: () => animCache.size,
+  animSourcesFor: (film) => animSources(film),
 };
 init();
 

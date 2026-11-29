@@ -434,6 +434,43 @@ button { cursor: pointer; }
   padding: 0 5vw;
   overflow: hidden;
 }
+.anim-swirl {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 0;
+  width: 130vmin;
+  height: 130vmin;
+  margin: -65vmin 0 0 -65vmin;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0 7%,
+    var(--burst-tone, #4fc3f7) 13%,
+    transparent 21%,
+    transparent 39%,
+    var(--burst-tone, #4fc3f7) 47%,
+    transparent 55%,
+    transparent 73%,
+    var(--burst-tone, #4fc3f7) 81%,
+    transparent 89%
+  );
+  filter: blur(20px);
+  mix-blend-mode: screen;
+  opacity: 0;
+  pointer-events: none;
+}
+.anim-splash.settled .anim-swirl {
+  animation: swirlIn 1.3s ease-out forwards, swirlSpin 22s 1.3s linear infinite;
+}
+@keyframes swirlIn {
+  0% { opacity: 0; transform: scale(0.68) rotate(-45deg); }
+  100% { opacity: 0.5; transform: scale(1) rotate(0deg); }
+}
+@keyframes swirlSpin {
+  0% { transform: scale(1) rotate(0deg); }
+  100% { transform: scale(1) rotate(360deg); }
+}
 .anim-art-frame {
   position: relative;
   width: min(34vh, 26vw);
@@ -491,9 +528,12 @@ button { cursor: pointer; }
   font-size: clamp(18px, 2.2vw, 30px);
   letter-spacing: 0.18em;
   text-shadow: 0 0 16px rgba(247, 207, 51, 0.55);
+}
+.anim-stars span {
+  display: inline-block;
   opacity: 0;
-  transform: scale(5);
-  animation: revealStar 0.4s 2s forwards;
+  transform: scale(2.6);
+  animation: revealStar 0.34s forwards;
 }
 .anim-sub {
   margin-top: 8px;
@@ -672,7 +712,11 @@ button { cursor: pointer; }
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(0, 0, 0, 0.55));
   cursor: pointer;
   overflow: hidden;
-  animation: reveal 0.4s ease both;
+  animation: resultIn 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+@keyframes resultIn {
+  from { opacity: 0; transform: translateY(26px) scale(0.96); }
+  to { opacity: 1; transform: none; }
 }
 .result-card.q-five {
   border-color: #f0c15a;

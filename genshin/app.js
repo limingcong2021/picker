@@ -368,12 +368,26 @@ async function detectGithubMirrors(silent = false) {
     if (!silent) toast("名单为空，无法检测");
     return [];
   }
-  const path = github.probePath
-    ? String(github.probePath).replace(/^\/+/, "")
-    : [github.dir, fillPattern(person, state.config.photoPattern)].filter(Boolean).join("/");
+  const samplePhoto = [github.dir, fillPattern(person, state.config.photoPattern)].filter(Boolean).join("/");
+  const candidates = [
+    ...new Set(
+      [github.probePath, "roster.json", "config.json", samplePhoto]
+        .filter(Boolean)
+        .map((entry) => String(entry).replace(/^\/+/, "")),
+    ),
+  ];
   const results = [];
   for (const mirror of github.mirrors) {
-    results.push({ name: mirror.name, ok: await probeMirror(mirrorUrl(mirror.template, path)) });
+    let ok = false;
+    let hitPath = "";
+    for (const path of candidates) {
+      if (await probeMirror(mirrorUrl(mirror.template, path))) {
+        ok = true;
+        hitPath = path;
+        break;
+      }
+    }
+    results.push({ name: mirror.name, ok, path: hitPath });
   }
   const firstOk = results.find((item) => item.ok);
   if (firstOk) {
@@ -385,7 +399,7 @@ async function detectGithubMirrors(silent = false) {
       .map((item) => `<span class="${item.ok ? "ok" : "fail"}">${item.ok ? "✓" : "✕"} ${escapeHtml(item.name)}</span>`)
       .join(" &nbsp; ");
   }
-  if (!silent) toast(firstOk ? `镜像源可用：${firstOk.name}` : "没有检测到可用镜像源");
+  if (!silent) toast(firstOk ? `镜像源可用：${firstOk.name}（${firstOk.path}）` : "没有检测到可用镜像源");
   return results;
 }
 
@@ -852,8 +866,13 @@ function renderSplash(index) {
     el.animArt.style.display = "none";
   }
   el.animName.textContent = record.name;
-  el.animStars.textContent = "★".repeat(starCount(record));
+  const stars = starCount(record);
+  el.animStars.innerHTML = Array.from(
+    { length: stars },
+    (_, i) => `<span style="animation-delay:${1.72 + i * 0.13}s">★</span>`,
+  ).join("");
   el.animStars.style.color = "#f7cf33";
+  el.animSplash.style.setProperty("--stars", String(stars));
   el.animSub.textContent = record.class ? `${classLabel(record.class)} · ${record.bannerLabel || "祈愿"}` : "特殊物品";
   el.animOrbs.className = `anim-orbs in star${starCount(record)}`;
   el.animSplash.classList.remove("settled");

@@ -712,7 +712,7 @@ async function preloadAnimVideos(onProgress) {
   if (animPreloadPromise) return animPreloadPromise;
   animPreloadPromise = (async () => {
     const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection || {};
-    if (conn.saveData || String(conn.effectiveType || "").includes("2g")) {
+    if (conn.saveData) {
       if (onProgress) onProgress(100);
       return;
     }
@@ -721,8 +721,7 @@ async function preloadAnimVideos(onProgress) {
       const res = await fetch("./anim/manifest.json", { cache: "no-store" });
       if (res.ok) manifest = await res.json();
     } catch {
-      if (onProgress) onProgress(100);
-      return;
+      throw new Error("anim manifest unavailable");
     }
     const available = Array.isArray(manifest.videos) ? manifest.videos : [];
     const priority = ["4star-multi.mp4", "5star-multi.mp4", "3star-single.mp4", "4star-single.mp4", "5star-single.mp4"];
@@ -758,7 +757,10 @@ async function preloadAnimVideos(onProgress) {
         // 忽略
       }
     }
-  })();
+  })().catch((err) => {
+    animPreloadPromise = null;
+    throw err;
+  });
   return animPreloadPromise;
 }
 

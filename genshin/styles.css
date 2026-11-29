@@ -533,14 +533,34 @@ button { cursor: pointer; }
 .anim-burst {
   z-index: 0;
   background:
-    radial-gradient(circle at 50% 48%, #fff 0, var(--burst-tone, #f0c15a) 14%, rgba(0, 0, 0, 0.35) 52%, rgba(0, 0, 0, 0.85) 100%),
+    radial-gradient(circle at 50% 48%, #fff 0, var(--burst-tone, #f0c15a) 11%, rgba(0, 0, 0, 0.55) 40%, rgba(0, 0, 0, 0.92) 100%),
     conic-gradient(from 40deg, transparent 0 40%, rgba(255, 255, 255, 0.5) 45%, transparent 50%, rgba(255, 255, 255, 0.35) 56%, transparent 62%);
 }
 .anim-flash {
   z-index: 4;
-  background: #fff;
+  background: radial-gradient(circle at 50% 48%, rgba(255, 255, 255, 0.96) 0, rgba(255, 255, 255, 0.6) 24%, rgba(255, 255, 255, 0) 60%);
 }
-.anim-splash.burst .anim-art-frame { animation: splashartBurst 1.05s forwards 1; }
+.anim-splash.silhouette .anim-art-frame {
+  animation: splashartSilhouette 0.64s ease-out forwards;
+  box-shadow: 0 0 90px var(--burst-tone, #f0c15a), 0 0 26px rgba(255, 255, 255, 0.35);
+}
+.anim-splash.silhouette .anim-info { opacity: 0; }
+.anim-splash.crack .anim-art-frame { animation: splashartRise 0.55s ease-out forwards 1; }
+.anim-splash.settled .anim-art-frame {
+  animation: none;
+  opacity: 1;
+  filter: brightness(1);
+  transform: scale(1) translate(2%, 0);
+}
+@keyframes splashartSilhouette {
+  0% { transform: scale(1.2); filter: brightness(0); opacity: 0; }
+  100% { transform: scale(1.06); filter: brightness(0); opacity: 1; }
+}
+@keyframes splashartRise {
+  0% { transform: scale(1.06); filter: brightness(0); opacity: 1; }
+  55% { transform: scale(1); filter: brightness(1); opacity: 1; }
+  100% { transform: scale(1) translate(2%, 0); filter: brightness(1); opacity: 1; }
+}
 .anim-splash.transitioning::before {
   content: "";
   position: absolute;
@@ -550,16 +570,18 @@ button { cursor: pointer; }
   pointer-events: none;
   animation: splashDark 0.25s ease-in forwards;
 }
-.anim-splash.burst .anim-burst { animation: splashBurst 0.9s ease-out forwards; }
-.anim-splash.flash .anim-flash { animation: splashFlash 0.3s ease-out forwards; }
+.anim-splash.burst .anim-burst { animation: splashBurst 1.4s ease-out forwards; }
+.anim-splash.flash .anim-flash,
+.anim-splash.crack .anim-flash { animation: splashFlash 0.45s ease-out forwards; }
 @keyframes splashDark {
   from { opacity: 0; }
   to { opacity: 1; }
 }
 @keyframes splashBurst {
-  0% { opacity: 0; transform: scale(0.2) rotate(0deg); }
-  25% { opacity: 1; transform: scale(1.1) rotate(10deg); }
-  100% { opacity: 0; transform: scale(2.2) rotate(24deg); }
+  0% { opacity: 0; transform: scale(0.6) rotate(0deg); }
+  16% { opacity: 1; transform: scale(1.02) rotate(8deg); }
+  68% { opacity: 1; transform: scale(1.12) rotate(16deg); }
+  100% { opacity: 0; transform: scale(1.45) rotate(22deg); }
 }
 @keyframes splashartBurst {
   0% { transform: scale(1.9); filter: brightness(0); opacity: 0; }
@@ -569,7 +591,7 @@ button { cursor: pointer; }
 }
 @keyframes splashFlash {
   0% { opacity: 0; }
-  30% { opacity: 1; }
+  26% { opacity: 0.85; }
   100% { opacity: 0; }
 }
 .anim-orbs {

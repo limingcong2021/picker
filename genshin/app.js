@@ -775,7 +775,7 @@ function clearSplashTimers() {
   splashTimers.forEach(clearTimeout);
   splashTimers = [];
   splashBusy = false;
-  el.animSplash.classList.remove("transitioning", "burst", "flash");
+  el.animSplash.classList.remove("transitioning", "burst", "flash", "silhouette", "crack");
 }
 
 function burstTone(record) {
@@ -785,31 +785,48 @@ function burstTone(record) {
   return stars >= 5 ? "#f0c15a" : stars === 4 ? "#b184f5" : "#6e9bd8";
 }
 
+const SPLASH_CRACK_AT = 640;
+const SPLASH_SETTLE_AT = 1150;
+const SPLASH_TOTAL_AT = 1300;
+
 function showSplash(index) {
   if (el.wishAnimation.classList.contains("hidden")) return;
   const record = animResults[index];
   if (!record) return finishReveal();
   clearSplashTimers();
   splashBusy = true;
-  splashReadyAt = Date.now() + 1000 + SPLASH_MIN_CLICK_MS;
   const wasShowing = el.animSplash.classList.contains("show");
-  if (!wasShowing) {
+
+  const pose = () => {
     renderSplash(index);
     el.animSplash.style.setProperty("--burst-tone", burstTone(record));
-    el.animSplash.classList.add("burst");
-    splashTimers.push(setTimeout(() => el.animSplash.classList.add("flash"), 360));
-    splashTimers.push(setTimeout(() => clearSplashTimers(), 1000));
+    el.animSplash.classList.add("burst", "silhouette");
+  };
+  const crack = () => el.animSplash.classList.add("crack");
+  const settle = () => {
+    el.animSplash.classList.remove("silhouette", "crack");
+    el.animSplash.classList.add("settled");
+  };
+
+  if (!wasShowing) {
+    pose();
+    splashReadyAt = Date.now() + SPLASH_TOTAL_AT + SPLASH_MIN_CLICK_MS;
+    splashTimers.push(setTimeout(crack, SPLASH_CRACK_AT));
+    splashTimers.push(setTimeout(settle, SPLASH_SETTLE_AT));
+    splashTimers.push(setTimeout(clearSplashTimers, SPLASH_TOTAL_AT));
     return;
   }
+
+  const lead = 250;
   el.animSplash.classList.add("transitioning");
+  splashReadyAt = Date.now() + lead + SPLASH_TOTAL_AT + SPLASH_MIN_CLICK_MS;
   splashTimers.push(setTimeout(() => {
     el.animSplash.classList.remove("transitioning");
-    renderSplash(index);
-    el.animSplash.style.setProperty("--burst-tone", burstTone(record));
-    el.animSplash.classList.add("burst");
-  }, 250));
-  splashTimers.push(setTimeout(() => el.animSplash.classList.add("flash"), 250 + 360));
-  splashTimers.push(setTimeout(() => clearSplashTimers(), 1150));
+    pose();
+  }, lead));
+  splashTimers.push(setTimeout(crack, lead + SPLASH_CRACK_AT));
+  splashTimers.push(setTimeout(settle, lead + SPLASH_SETTLE_AT));
+  splashTimers.push(setTimeout(clearSplashTimers, lead + SPLASH_TOTAL_AT));
 }
 
 function renderSplash(index) {
@@ -839,6 +856,7 @@ function renderSplash(index) {
   el.animStars.style.color = "#f7cf33";
   el.animSub.textContent = record.class ? `${classLabel(record.class)} · ${record.bannerLabel || "祈愿"}` : "特殊物品";
   el.animOrbs.className = `anim-orbs in star${starCount(record)}`;
+  el.animSplash.classList.remove("settled");
   el.animSplash.classList.remove("show");
   void el.animSplash.offsetWidth;
   el.animSplash.classList.add("show");

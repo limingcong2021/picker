@@ -96,6 +96,8 @@ const el = {
   videoBufferFill: $("#videoBufferFill"),
   videoBufferPct: $("#videoBufferPct"),
   animSplash: $("#animSplash"),
+  animRing: $("#animRing"),
+  lootFeed: $("#lootFeed"),
   animOrbs: $("#animOrbs"),
   animFrame: $("#animFrame"),
   animFallback: $("#animFallback"),
@@ -535,15 +537,25 @@ function makeSpecialRecord(banner) {
   };
 }
 
+const ELEMENTS = ["水", "火", "雷", "冰", "岩", "风", "草"];
+
+function randomElement() {
+  return ELEMENTS[Math.floor(Math.random() * ELEMENTS.length)];
+}
+
 function wishOnce(banner) {
   const special = specialConfig();
-  if (special.enabled && Math.random() < Number(special.chance || 0)) return makeSpecialRecord(banner);
+  if (special.enabled && Math.random() < Number(special.chance || 0)) {
+    const specialRecord = makeSpecialRecord(banner);
+    specialRecord.element = randomElement();
+    return specialRecord;
+  }
   const people = bannerPeople(banner);
   if (!people.length) return null;
   const person = people[Math.floor(Math.random() * people.length)];
   const quality = rollQuality();
   const candidates = resolvePhotoCandidates(person, quality.key);
-  return makeRecord(person, state.wishCount + 1, {
+  const record = makeRecord(person, state.wishCount + 1, {
     quality,
     bannerId: banner.id,
     bannerLabel: banner.label,
@@ -551,6 +563,8 @@ function wishOnce(banner) {
     photoCandidates: candidates,
     isNew: true,
   });
+  record.element = randomElement();
+  return record;
 }
 
 function doWish(count) {
@@ -850,6 +864,27 @@ function starSvg(size = 24) {
   return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" focusable="false"><path d="${STAR_PATH}"/></svg>`;
 }
 
+const VISION_MAP = { 水: "hydro", 火: "pyro", 雷: "electro", 冰: "cryo", 岩: "geo", 风: "anemo", 草: "dendro" };
+
+function visionClass(record) {
+  if (record?.element) {
+    return VISION_MAP[record.element] || (/^[a-z]+$/.test(record.element) ? record.element : "star");
+  }
+  return "star";
+}
+
+function pushLoot(record) {
+  if (!el.lootFeed || !record) return;
+  const tone = burstTone(record);
+  const item = document.createElement("div");
+  item.className = "loot-item";
+  item.style.setProperty("--loot-tone", tone);
+  item.innerHTML = `<span class="loot-icon gi-${visionClass(record)}"></span><span class="loot-name">${escapeHtml(record.name)}</span><span class="loot-qty">×1</span>`;
+  el.lootFeed.appendChild(item);
+  while (el.lootFeed.children.length > 5) el.lootFeed.firstElementChild.remove();
+  setTimeout(() => item.remove(), 4500);
+}
+
 function renderSplash(index) {
   animIndex = index;
   animInSplash = true;
@@ -876,11 +911,13 @@ function renderSplash(index) {
   const stars = starCount(record);
   el.animStars.innerHTML = Array.from(
     { length: stars },
-    (_, i) => `<i style="animation-delay:${2 + i * 0.15}s">${starSvg()}</i>`,
+    (_, i) => `<i class="gi-star" style="animation-delay:${2 + i * 0.15}s"></i>`,
   ).join("");
   if (el.animIcon) {
-    el.animIcon.innerHTML = starSvg(48);
+    el.animIcon.innerHTML = `<span class="gi-icon-glyph gi-${visionClass(record)}"></span>`;
+    el.animIcon.style.color = record.element && ELEMENT_COLORS[record.element] ? ELEMENT_COLORS[record.element] : "";
   }
+  pushLoot(record);
   el.animSplash.classList.remove("star5", "star4", "star3");
   el.animSplash.classList.add(`star${stars}`);
   el.animSub.textContent = record.class ? `${classLabel(record.class)} · ${record.bannerLabel || "祈愿"}` : "特殊物品";
@@ -893,6 +930,7 @@ function renderSplash(index) {
 
 function finishReveal() {
   animProgressSink = null;
+  if (el.lootFeed) el.lootFeed.innerHTML = "";
   clearSplashTimers();
   el.wishAnimation.classList.add("hidden");
   el.wishAnimation.classList.remove("playing");
@@ -918,9 +956,13 @@ function advanceReveal() {
 }
 
 function showResults(results) {
-  state.lastResults = results;
+  const ordered = results
+    .map((record, index) => ({ record, index }))
+    .sort((a, b) => starCount(b.record) - starCount(a.record) || a.index - b.index)
+    .map((entry) => entry.record);
+  state.lastResults = ordered;
   el.resultSub.textContent = `获得 ${results.length} 件名字卡`;
-  el.resultGrid.innerHTML = results
+  el.resultGrid.innerHTML = ordered
     .map((record, index) => {
       const quality = qualityFor(record.quality || "three");
       const candidates = Array.isArray(record.photoCandidates) ? record.photoCandidates : record.photo ? [record.photo] : [];
@@ -929,7 +971,7 @@ function showResults(results) {
         : `<div class="result-fallback">${escapeHtml(initials(record.name))}</div>`;
       const stars = record.quality === "five" || record.quality === "special" ? 5 : record.quality === "four" ? 4 : 3;
       const qKey = stars >= 5 ? "five" : stars === 4 ? "four" : "three";
-      return `<article class="result-card q-${qKey}" data-result="${index}" style="--tone:${quality.color};--tone-glow:${quality.glow};animation-delay:${index * 0.04}s">
+      return `<article class="result-card q-${qKey}" data-result="${index}" style="--tone:${quality.color};--tone-glow:${quality.glow};animation-delay:${Math.abs(index - (results.length - 1) / 2) * 0.07}s">
         ${photo}
         <div class="result-stars">${"★".repeat(stars)}</div>
         <div class="result-name">${escapeHtml(record.name)}</div>
@@ -1451,4 +1493,10 @@ window.__wishroll = {
   animCacheSize: () => animCache.size,
 };
 init();
+
+
+
+
+
+
 

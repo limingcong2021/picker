@@ -1,4 +1,20 @@
 @font-face {
+  font-family: 'genshin-icon';
+  src: url('./fonts/genshin-icon.woff') format('woff'), url('./fonts/genshin-icon.ttf') format('truetype');
+  font-weight: normal;
+  font-style: normal;
+  font-display: block;
+}
+.gi-star::before { content: '\45'; }
+.gi-hydro::before { content: '\6f'; }
+.gi-pyro::before { content: '\4c'; }
+.gi-electro::before { content: '\64'; }
+.gi-cryo::before { content: '\6e'; }
+.gi-geo::before { content: '\67'; }
+.gi-anemo::before { content: '\61'; }
+.gi-dendro::before { content: '\69'; }
+[class^='gi-']::before, [class*=' gi-']::before { font-family: 'genshin-icon' !important; font-style: normal; line-height: 1; }
+@font-face {
   font-family: "GI_Global_Web";
   src: url("./fonts/optimized_global_web.woff2") format("woff2");
   font-weight: 400;
@@ -420,7 +436,14 @@ button { cursor: pointer; }
   position: absolute;
   inset: 0;
   display: none;
-  background: url("./anim/splash-background.webp") center / cover no-repeat, #0a0c13;
+  background:
+    radial-gradient(circle at 18% 24%, rgba(255, 255, 255, 0.45) 0 1px, transparent 2px),
+    radial-gradient(circle at 72% 18%, rgba(255, 255, 255, 0.35) 0 1px, transparent 2px),
+    radial-gradient(circle at 38% 72%, rgba(255, 255, 255, 0.3) 0 1px, transparent 2px),
+    radial-gradient(circle at 86% 62%, rgba(255, 255, 255, 0.4) 0 1px, transparent 2px),
+    radial-gradient(ellipse at 50% 42%, rgba(96, 118, 190, 0.35), transparent 62%),
+    radial-gradient(ellipse at 50% 100%, rgba(120, 90, 200, 0.28), transparent 58%),
+    linear-gradient(180deg, #0a0f1e, #05070f 72%);
 }
 .anim-splash.show { display: block; }
 .anim-art-wrap {
@@ -432,6 +455,7 @@ button { cursor: pointer; }
 .anim-art {
   position: absolute;
   inset: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -471,6 +495,7 @@ button { cursor: pointer; }
   position: absolute;
   top: 50%;
   left: 50%;
+  z-index: 0;
   border-radius: 100%;
   pointer-events: none;
   opacity: 0;
@@ -526,7 +551,7 @@ button { cursor: pointer; }
   align-items: center;
   width: 1200px;
   max-width: 92%;
-  z-index: 2;
+  z-index: 3;
   pointer-events: none;
 }
 .anim-icon {
@@ -540,7 +565,8 @@ button { cursor: pointer; }
   opacity: 0;
   animation: revealIcon 1.3s 1.2s forwards;
 }
-.anim-icon svg { width: 100%; height: 100%; fill: currentColor; filter: drop-shadow(0 0 6px currentColor); }
+.anim-icon { font-size: clamp(30px, 3.2vw, 50px); line-height: 1; }
+.anim-icon .gi-icon-glyph { font-size: 1em; filter: drop-shadow(0 0 8px currentColor); }
 .anim-text { width: 100%; }
 .anim-name {
   max-width: 46%;
@@ -562,7 +588,7 @@ button { cursor: pointer; }
   display: inline-block;
   color: #f7cf33;
   font-style: normal;
-  font-size: clamp(16px, 1.7vw, 24px);
+  font-size: clamp(18px, 1.9vw, 26px);
   opacity: 0;
   transform: scale(5);
   animation: revealStar 0.4s forwards;
@@ -737,6 +763,8 @@ button { cursor: pointer; }
 }
 .result-card {
   position: relative;
+  padding-top: 16px;
+  clip-path: polygon(50% 0, 100% 7%, 100% 93%, 50% 100%, 0 93%, 0 7%);
   flex: 0 0 auto;
   width: clamp(78px, 8.6vw, 126px);
   height: min(64vh, 470px);
@@ -760,7 +788,20 @@ button { cursor: pointer; }
   border-color: #b184f5;
   box-shadow: 0 0 16px rgba(177, 132, 245, 0.45);
 }
-.result-card.q-five::after {
+.result-card::before {
+  content: '';
+  position: absolute;
+  top: 5px;
+  left: 50%;
+  width: 9px;
+  height: 9px;
+  transform: translateX(-50%);
+  background: #fff;
+  clip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%);
+  opacity: 0.85;
+  z-index: 3;
+}
+
   content: "";
   position: absolute;
   inset: auto 0 0 0;
@@ -1800,4 +1841,91 @@ h1, h2, h3, .b-title, .wish-title h1, .inv-head h1, .result-head h1 {
   letter-spacing: 0.08em;
 }
 
+
+
+
+
+
+
+
+/* 菱形四芒星闪光 */
+.anim-flash::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  width: 46vmax;
+  height: 46vmax;
+  margin: -23vmax 0 0 -23vmax;
+  background: radial-gradient(circle, #fff 0 12%, rgba(255, 255, 255, 0.75) 22%, transparent 46%);
+  clip-path: polygon(50% 0%, 58% 42%, 100% 50%, 58% 58%, 50% 100%, 42% 58%, 0% 50%, 42% 42%);
+  filter: blur(1px) drop-shadow(0 0 24px rgba(255, 255, 255, 0.9));
+}
+.anim-splash.crack .anim-flash::before { animation: diamondStar 0.5s ease-out forwards; }
+@keyframes diamondStar {
+  0% { opacity: 0; transform: scale(0.25) rotate(-12deg); }
+  35% { opacity: 1; transform: scale(1.05) rotate(0deg); }
+  100% { opacity: 0; transform: scale(1.5) rotate(6deg); }
+}
+
+/* 剪影段中央光环 */
+.anim-ring {
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  z-index: 1;
+  width: 18vmin;
+  height: 18vmin;
+  margin: -9vmin 0 0 -9vmin;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 26px rgba(255, 255, 255, 0.75), inset 0 0 22px rgba(255, 255, 255, 0.45);
+  opacity: 0;
+  pointer-events: none;
+}
+.anim-splash.silhouette .anim-ring { animation: ringPulse 0.9s ease-out forwards; }
+@keyframes ringPulse {
+  0% { opacity: 0; transform: scale(0.3); }
+  30% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.9); }
+}
+
+/* 右侧获得提示条 */
+.loot-feed {
+  position: absolute;
+  right: 20px;
+  top: 96px;
+  z-index: 6;
+  width: 220px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+.loot-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 168px;
+  padding: 7px 12px;
+  border: 1px solid var(--loot-tone, #6e9bd8);
+  background: rgba(6, 9, 18, 0.82);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--loot-tone, #6e9bd8) 45%, transparent);
+  animation: lootIn 0.36s ease-out both;
+  font-size: 12px;
+  color: #f2efe6;
+}
+.loot-item .loot-icon {
+  font-family: 'genshin-icon';
+  font-size: 16px;
+  line-height: 1;
+  color: var(--loot-tone, #6e9bd8);
+}
+.loot-item .loot-name { flex: 1 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.loot-item .loot-qty { color: rgba(255, 255, 255, 0.7); font-size: 11px; }
+@keyframes lootIn {
+  from { opacity: 0; transform: translateX(28px); }
+  to { opacity: 1; transform: none; }
+}
 

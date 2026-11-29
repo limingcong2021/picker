@@ -96,6 +96,7 @@ const el = {
   videoBufferFill: $("#videoBufferFill"),
   videoBufferPct: $("#videoBufferPct"),
   animSplash: $("#animSplash"),
+  sfxToggle: $("#sfxToggle"),
   animRing: $("#animRing"),
   lootFeed: $("#lootFeed"),
   animOrbs: $("#animOrbs"),
@@ -543,7 +544,7 @@ function randomElement() {
   return ELEMENTS[Math.floor(Math.random() * ELEMENTS.length)];
 }
 
-function wishOnce(banner) {
+function wishOnce(banner, seenThisRoll = null) {
   const special = specialConfig();
   if (special.enabled && Math.random() < Number(special.chance || 0)) {
     const specialRecord = makeSpecialRecord(banner);
@@ -564,6 +565,13 @@ function wishOnce(banner) {
     isNew: true,
   });
   record.element = randomElement();
+  const key = `${record.name}#${record.quality}`;
+  const seen = state.history.some((item) => `${item.name}#${item.quality}` === key)
+    || Boolean(seenThisRoll && seenThisRoll.has(key));
+  if (seenThisRoll) seenThisRoll.add(key);
+  const stars = record.quality === "five" || record.quality === "special" ? 5 : record.quality === "four" ? 4 : 3;
+  record.duplicate = seen;
+  record.starglitter = stars >= 5 ? 10 : stars === 4 ? 2 : 1;
   return record;
 }
 
@@ -574,8 +582,9 @@ function doWish(count) {
     return;
   }
   const results = [];
+  const seenThisRoll = new Set();
   for (let i = 0; i < count; i += 1) {
-    const record = wishOnce(banner);
+    const record = wishOnce(banner, seenThisRoll);
     if (record) results.push(record);
   }
   state.wishCount += 1;
@@ -778,6 +787,7 @@ function startReveal(results) {
         el.meteorVideo.onerror = finish;
         await waitForCanPlay(el.meteorVideo);
         if (settled) return;
+        playSfx("roll", 0.5);
         await el.meteorVideo.play().catch(finish);
         if (!settled) {
           el.wishAnimation.classList.remove("buffering");
@@ -808,8 +818,6 @@ function clearSplashTimers() {
 }
 
 function burstTone(record) {
-  const key = record.element;
-  if (key && ELEMENT_COLORS[key]) return ELEMENT_COLORS[key];
   const stars = starCount(record);
   return stars >= 5 ? "#f0c15a" : stars === 4 ? "#b184f5" : "#6e9bd8";
 }
@@ -831,7 +839,10 @@ function showSplash(index) {
     el.animSplash.style.setProperty("--burst-tone", burstTone(record));
     el.animSplash.classList.add("burst", "silhouette");
   };
-  const crack = () => el.animSplash.classList.add("crack");
+  const crack = () => {
+    el.animSplash.classList.add("crack");
+    playSfx(`reveal-${starCount(record)}star`, 0.55);
+  };
   const settle = () => {
     el.animSplash.classList.remove("silhouette", "crack");
     el.animSplash.classList.add("settled");
@@ -865,6 +876,63 @@ function starSvg(size = 24) {
 }
 
 const VISION_MAP = { 水: "hydro", 火: "pyro", 雷: "electro", 冰: "cryo", 岩: "geo", 风: "anemo", 草: "dendro" };
+
+const MUTE_KEY = "rollcall-genshin:muted";
+const SFX_NAMES = ["roll", "obtain", "reveal-3star", "reveal-4star", "reveal-5star", "result-list"];
+const sfxPools = {};
+
+function isMuted() {
+  try {
+    return localStorage.getItem(MUTE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function setMuted(value) {
+  try {
+    localStorage.setItem(MUTE_KEY, value ? "1" : "0");
+  } catch {
+    // 忽略存储失败
+  }
+  if (el.sfxToggle) {
+    el.sfxToggle.textContent = value ? "🔇" : "🔊";
+    el.sfxToggle.setAttribute("aria-pressed", String(!value));
+    el.sfxToggle.title = value ? "音效已关闭" : "音效已开启";
+  }
+}
+
+function preloadSfx() {
+  SFX_NAMES.forEach((name) => {
+    if (sfxPools[name]) return;
+    sfxPools[name] = [0, 1].map(() => {
+      const audio = new Audio(`./sfx/${name}.ogg`);
+      audio.preload = "auto";
+      audio.addEventListener("canplaythrough", () => {}, { once: true });
+      audio.load();
+      return audio;
+    });
+  });
+}
+
+function playSfx(name, volume = 0.6) {
+  if (isMuted()) return;
+  try {
+    if (!sfxPools[name]) preloadSfx();
+    const pool = sfxPools[name];
+    if (!pool) return;
+    const audio = pool.find((item) => item.paused || item.ended) || pool[0];
+    try {
+      audio.currentTime = 0;
+    } catch {
+      // 尚未可 seek 时忽略
+    }
+    audio.volume = volume;
+    audio.play().catch(() => {});
+  } catch {
+    // 音效失败不影响动画
+  }
+}
 
 function visionClass(record) {
   if (record?.element) {
@@ -962,6 +1030,11 @@ function showResults(results) {
     .map((entry) => entry.record);
   state.lastResults = ordered;
   el.resultSub.textContent = `获得 ${results.length} 件名字卡`;
+  el.resultScreen.classList.remove("result-flash");
+  void el.resultScreen.offsetWidth;
+  el.resultScreen.classList.add("result-flash");
+  playSfx("result-list", 0.5);
+  setTimeout(() => el.resultScreen.classList.remove("result-flash"), 520);
   el.resultGrid.innerHTML = ordered
     .map((record, index) => {
       const quality = qualityFor(record.quality || "three");
@@ -971,12 +1044,15 @@ function showResults(results) {
         : `<div class="result-fallback">${escapeHtml(initials(record.name))}</div>`;
       const stars = record.quality === "five" || record.quality === "special" ? 5 : record.quality === "four" ? 4 : 3;
       const qKey = stars >= 5 ? "five" : stars === 4 ? "four" : "three";
-      return `<article class="result-card q-${qKey}" data-result="${index}" style="--tone:${quality.color};--tone-glow:${quality.glow};animation-delay:${Math.abs(index - (results.length - 1) / 2) * 0.07}s">
-        ${photo}
-        <div class="result-stars">${"★".repeat(stars)}</div>
-        <div class="result-name">${escapeHtml(record.name)}</div>
-        <div class="result-sub">${escapeHtml(record.class ? classLabel(record.class) : "特殊物品")}</div>
-      </article>`;
+      return `<div class="result-cell q-${qKey}" style="--tone:${quality.color};--tone-glow:${quality.glow};animation-delay:${index * 0.07}s">
+        <article class="result-card q-${qKey}${record.duplicate ? " is-dup" : ""}" data-result="${index}">
+          ${photo}
+          <div class="result-badge"><span class="badge-icon gi-${visionClass(record)}"></span><span class="badge-count">${record.duplicate ? `×${record.starglitter}` : escapeHtml(record.class || "特殊")}</span></div>
+          <div class="result-stars">${"★".repeat(stars)}</div>
+          <div class="result-name">${escapeHtml(record.name)}</div>
+          <div class="result-sub">${escapeHtml(record.class ? classLabel(record.class) : "特殊物品")}</div>
+        </article>
+      </div>`;
     })
     .join("");
   showScreen(el.resultScreen);
@@ -1457,6 +1533,16 @@ async function init() {
   setTimeout(() => {
     preloadAnimVideos();
   }, 900);
+  preloadSfx();
+  setMuted(isMuted());
+  if (el.sfxToggle) {
+    el.sfxToggle.addEventListener("click", () => {
+      const next = !isMuted();
+      setMuted(next);
+      if (!next) playSfx("obtain", 0.4);
+      toast(next ? "音效已关闭" : "音效已开启");
+    });
+  }
 }
 
 function debugReveal(results) {
@@ -1493,6 +1579,18 @@ window.__wishroll = {
   animCacheSize: () => animCache.size,
 };
 init();
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

@@ -951,8 +951,9 @@ function startReveal(results) {
   };
   const highest = Math.max(...results.map(starCount));
   const single = results.length === 1;
-  const film = `${highest}star-${single ? "single" : "multi"}.mp4`;
-  const cachedUrl = animCache.get(film);
+  const wanted = `${highest}star-${single ? "single" : "multi"}.mp4`;
+  let film = wanted;
+  let cachedUrl = animCache.get(film);
   if (!cachedUrl) {
     el.wishAnimation.classList.add("buffering");
     setVideoBuffer(0);
@@ -968,7 +969,17 @@ function startReveal(results) {
   fetch("./anim/manifest.json", { cache: "no-store" })
     .then((res) => (res.ok ? res.json() : { videos: [] }))
     .then(async (manifest) => {
-      if (!Array.isArray(manifest.videos) || !manifest.videos.includes(film)) {
+      const videos = Array.isArray(manifest.videos) ? manifest.videos : [];
+      // 缺片回退：如十连全 3★ 时没有 3star-multi.mp4，退回同品质 single 版本，
+      // 避免整段流星动画被跳过（只会退化成白闪）。
+      if (!videos.includes(film)) {
+        const alt = `${highest}star-single.mp4`;
+        if (videos.includes(alt)) {
+          film = alt;
+          cachedUrl = animCache.get(film);
+        }
+      }
+      if (!videos.includes(film)) {
         flashFallback();
         return;
       }
@@ -979,13 +990,22 @@ function startReveal(results) {
         const objectUrl = cachedUrl || await loadAnimFilm(film);
         animProgressSink = null;
         if (settled) return;
+        state.lastFilm = film;
         el.meteorVideo.src = objectUrl;
         el.meteorVideo.currentTime = 0;
         el.meteorVideo.onended = finish;
         el.meteorVideo.onerror = finish;
         await waitForCanPlay(el.meteorVideo);
         if (settled) return;
-        await el.meteorVideo.play().catch(finish);
+        // 流星视频自带音轨：优先带声音播放，被自动播放策略拒绝时回退静音（动画不受影响）。
+        el.meteorVideo.muted = false;
+        el.meteorVideo.volume = 0.85;
+        try {
+          await el.meteorVideo.play();
+        } catch {
+          el.meteorVideo.muted = true;
+          await el.meteorVideo.play().catch(finish);
+        }
         if (!settled) {
           el.wishAnimation.classList.remove("buffering");
           el.wishAnimation.classList.add("playing");
@@ -1810,8 +1830,10 @@ window.__wishroll = {
   animPreloadStarted: () => Boolean(animPreloadPromise),
   animCacheSize: () => animCache.size,
   animSourcesFor: (film) => animSources(film),
+  lastFilm: () => state.lastFilm || "",
 };
 init();
+
 
 
 

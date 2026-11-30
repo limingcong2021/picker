@@ -1273,7 +1273,8 @@ function showResults(results) {
         : `<div class="result-fallback">${escapeHtml(initials(record.name))}</div>`;
       const stars = record.quality === "five" || record.quality === "special" ? 5 : record.quality === "four" ? 4 : 3;
       const qKey = stars >= 5 ? "five" : stars === 4 ? "four" : "three";
-      return `<div class="result-cell q-${qKey}" style="--tone:${quality.color};--tone-glow:${quality.glow};animation-delay:${index * 0.07}s">
+      const delay = (index * 0.07).toFixed(3);
+      return `<div class="result-cell q-${qKey}" style="--tone:${quality.color};--tone-glow:${quality.glow};--delay:${delay}s;animation-delay:${delay}s">
         <article class="result-card q-${qKey}${record.duplicate ? " is-dup" : ""}" data-result="${index}">
           ${photo}
           <div class="result-badge"><span class="badge-icon gi-${visionClass(record)}"></span><span class="badge-count">${record.duplicate ? `×${record.starglitter}` : escapeHtml(record.class || "特殊")}</span></div>
@@ -1281,6 +1282,7 @@ function showResults(results) {
           <div class="result-name">${escapeHtml(record.name)}</div>
           <div class="result-sub">${escapeHtml(record.class ? classLabel(record.class) : "特殊物品")}</div>
         </article>
+        <div class="result-pulse"></div>
       </div>`;
     })
     .join("");

@@ -2226,3 +2226,22 @@ h1, h2, h3, .b-title, .wish-title h1, .inv-head h1, .result-head h1 {
 .sfx-toggle[aria-pressed="false"] { opacity: 0.55; }
 
 
+
+/* 出金特殊 CG：来自共享素材库（29-1/cg/5star/...），加载到即覆盖立绘背景层 */
+.anim-cg {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  opacity: 0;
+  transform: scale(1.06);
+  transition: opacity 0.9s ease, transform 2.6s ease-out;
+  pointer-events: none;
+  will-change: opacity, transform;
+}
+.anim-cg.show {
+  opacity: 1;
+  transform: scale(1);
+}

@@ -96,6 +96,7 @@ const el = {
   videoBufferFill: $("#videoBufferFill"),
   videoBufferPct: $("#videoBufferPct"),
   animSplash: $("#animSplash"),
+  animCg: $("#animCg"),
   sfxToggle: $("#sfxToggle"),
   animRing: $("#animRing"),
   lootFeed: $("#lootFeed"),
@@ -280,6 +281,144 @@ function buildPhotoUrl(person, pattern, base = state.config.photoBase) {
   return encodeURI(finalBase.endsWith("/") ? `${finalBase}${path}` : `${finalBase}/${path}`);
 }
 
+// ---- 共享素材库（照片 + 出金特殊 CG）------------------------------------
+// 约定仓库结构：
+//   photos/{class}/{name}.jpg      点名册照片
+//   cg/5star/{name}.webp           该人物的 5★ 特殊 CG（可选）
+//   cg/5star.webp                  通用 5★ 特殊 CG（兜底，可选）
+// 仓库为空或文件缺失时会静默跳过，不影响正常揭示流程。
+const ASSET_LIBRARY = {
+  owner: "limingcong2021",
+  repo: "29-1",
+  branch: "main",
+  photoDir: "photos",
+  cgDir: "cg",
+};
+
+function libraryMirrors() {
+  const github = githubConfig();
+  const mirrors = Array.isArray(github.mirrors) && github.mirrors.length
+    ? github.mirrors.filter((m) => m.name !== "proxy")
+    : [{ name: "raw", template: "https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{path}" }];
+  return mirrors.map((mirror) => ({
+    name: mirror.name,
+    build: (path) =>
+      String(mirror.template)
+        .replaceAll("{owner}", ASSET_LIBRARY.owner)
+        .replaceAll("{repo}", ASSET_LIBRARY.repo)
+        .replaceAll("{branch}", ASSET_LIBRARY.branch)
+        .replaceAll("{path}", path),
+  }));
+}
+
+function libraryUrls(paths) {
+  const list = [];
+  for (const path of paths) {
+    for (const mirror of libraryMirrors()) {
+      list.push(mirror.build(path));
+    }
+  }
+  return [...new Set(list.filter(Boolean))];
+}
+
+const LIBRARY_KEY = "rollcall-genshin:library-ready";
+let libraryReadyFlag = null;
+
+function libraryUsable() {
+  if (libraryReadyFlag !== null) return libraryReadyFlag;
+  try {
+    const cached = localStorage.getItem(LIBRARY_KEY);
+    if (cached === "1" || cached === "0") libraryReadyFlag = cached === "1";
+  } catch {
+    // 忽略
+  }
+  return libraryReadyFlag;
+}
+
+function markLibrary(ready) {
+  libraryReadyFlag = ready;
+  try {
+    localStorage.setItem(LIBRARY_KEY, ready ? "1" : "0");
+  } catch {
+    // 忽略
+  }
+}
+
+async function probeLibrary() {
+  const known = libraryUsable();
+  if (known !== null) return known;
+  const urls = libraryUrls(["README.md"]).slice(0, 2);
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (res.ok) {
+        markLibrary(true);
+        return true;
+      }
+    } catch {
+      // 继续尝试下一个镜像
+    }
+  }
+  markLibrary(false);
+  return false;
+}
+
+function libraryPhotoCandidates(person, pattern) {
+  if (libraryUsable() !== true || !person) return [];
+  const file = fillPattern(person, pattern || "{class}/{name}.jpg");
+  return libraryUrls([`${ASSET_LIBRARY.photoDir}/${file}`]);
+}
+
+function specialCgCandidates(record) {
+  if (!record) return [];
+  const name = String(record.name || "").trim();
+  const files = [];
+  if (name) {
+    files.push(`${ASSET_LIBRARY.cgDir}/5star/${name}.webp`);
+    files.push(`${ASSET_LIBRARY.cgDir}/5star/${name}.png`);
+    files.push(`${ASSET_LIBRARY.cgDir}/5star/${name}.jpg`);
+  }
+  files.push(`${ASSET_LIBRARY.cgDir}/5star.webp`);
+  files.push(`${ASSET_LIBRARY.cgDir}/5star.png`);
+  files.push(`${ASSET_LIBRARY.cgDir}/5star.jpg`);
+  return libraryUrls(files);
+}
+
+function probeImage(url, timeout = 6000) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(ok);
+    };
+    const timer = setTimeout(() => finish(false), timeout);
+    img.onload = () => finish(img.naturalWidth > 0);
+    img.onerror = () => finish(false);
+    img.src = url;
+  });
+}
+
+let cgProbePromise = null;
+const cgProbeCache = new Map();
+
+async function resolveSpecialCg(record) {
+  if (libraryUsable() !== true) return "";
+  const candidates = specialCgCandidates(record);
+  for (const url of candidates) {
+    if (cgProbeCache.has(url)) {
+      if (cgProbeCache.get(url)) return url;
+      continue;
+    }
+    const ok = await probeImage(url);
+    cgProbeCache.set(url, ok);
+    if (ok) return url;
+  }
+  return "";
+}
+
 function mirrorUrl(template, path) {
   const github = githubConfig();
   return String(template)
@@ -304,6 +443,7 @@ function resolvePhotoCandidates(person, quality = "three") {
     }
   }
   if (person?.photo) candidates.push(person.photo);
+  for (const url of libraryPhotoCandidates(person, pattern)) candidates.push(url);
   if (manualBase) {
     const url = buildPhotoUrl(person, pattern, manualBase);
     if (url) candidates.push(url);
@@ -1183,6 +1323,17 @@ function playSfx(name, volume = 0.6) {
   }
 }
 
+async function applySpecialCg(record) {
+  if (!el.animCg) return;
+  el.animCg.classList.remove("show");
+  el.animCg.style.backgroundImage = "";
+  if (starCount(record) < 5) return;
+  const url = await resolveSpecialCg(record);
+  if (!url || !el.animCg) return;
+  el.animCg.style.backgroundImage = `url("${url}")`;
+  requestAnimationFrame(() => el.animCg.classList.add("show"));
+}
+
 function visionClass(record) {
   if (record?.element) {
     return VISION_MAP[record.element] || (/^[a-z]+$/.test(record.element) ? record.element : "star");
@@ -1243,6 +1394,7 @@ function renderSplash(index) {
   el.animSplash.classList.remove("show");
   void el.animSplash.offsetWidth;
   el.animSplash.classList.add("show");
+  void applySpecialCg(record);
 }
 
 function finishReveal() {
@@ -1683,31 +1835,14 @@ function bind() {
   el.inspectPrev.addEventListener("click", () => stepInspect(-1));
   el.inspectNext.addEventListener("click", () => stepInspect(1));
 
-  $("#btnRoster").addEventListener("click", openRoster);
-  $("#btnCloseRoster").addEventListener("click", () => el.rosterModal.classList.add("hidden"));
-  $("#btnSaveRoster").addEventListener("click", saveRoster);
-  $("#btnAddPerson").addEventListener("click", addPerson);
-  el.bulkPhotos.addEventListener("change", () => {
-    if (el.bulkPhotos.files?.length) importPhotos(el.bulkPhotos.files);
-    el.bulkPhotos.value = "";
-  });
-  $("#btnResetRoster").addEventListener("click", async () => {
-    state.people = [];
-    state.bannerId = "grade";
-    await loadRoster();
-    save();
-    renderEditor();
-    renderBanners();
-    toast("已恢复分班名单");
-  });
-  $("#btnDetectMirrors").addEventListener("click", () => detectGithubMirrors(false));
+  // 点名册设置界面已移除，相关绑定与函数保留但不再接入 UI。
 
   document.addEventListener("keydown", (event) => {
     if (event.target instanceof HTMLInputElement) return;
     if (event.key === "Escape") {
       if (!el.wishAnimation.classList.contains("hidden")) finishReveal();
       else if (!el.inspectScreen.classList.contains("hidden")) closeInspect();
-      else if (!el.rosterModal.classList.contains("hidden")) el.rosterModal.classList.add("hidden");
+      else if (el.rosterModal && !el.rosterModal.classList.contains("hidden")) el.rosterModal.classList.add("hidden");
       else if (!el.inventoryScreen.classList.contains("hidden")) closeInventory();
       else if (!el.resultScreen.classList.contains("hidden")) showScreen(el.wishScreen);
     }
@@ -1785,6 +1920,7 @@ async function init() {
   });
   setLoading(100, "");
   setTimeout(() => el.loadingScreen.classList.add("hide"), 650);
+  void probeLibrary();
   preloadSfx();
   setMuted(isMuted());
   if (el.sfxToggle) {
@@ -1833,6 +1969,10 @@ window.__wishroll = {
   lastFilm: () => state.lastFilm || "",
 };
 init();
+
+
+
+
 
 
 

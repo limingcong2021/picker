@@ -1915,9 +1915,14 @@ async function init() {
     setTimeout(() => detectGithubMirrors(true), 800);
   }
   setLoading(84, "下载视频素材");
-  await preloadAnimVideos((percent) => {
-    setLoading(84 + Math.round(percent * 0.14), "下载视频素材");
-  });
+  try {
+    await preloadAnimVideos((percent) => {
+      setLoading(84 + Math.round(percent * 0.14), "下载视频素材");
+    });
+  } catch (err) {
+    // 视频素材下载失败不应阻塞进入：流星动画会用白闪兜底。
+    console.warn("anim preload skipped", err);
+  }
   setLoading(100, "");
   setTimeout(() => el.loadingScreen.classList.add("hide"), 650);
   void probeLibrary();

@@ -684,7 +684,7 @@ function randomElement() {
   return ELEMENTS[Math.floor(Math.random() * ELEMENTS.length)];
 }
 
-function wishOnce(banner, seenThisRoll = null) {
+function wishOnce(banner, seenThisRoll = null, forceQuality = null) {
   const special = specialConfig();
   if (special.enabled && Math.random() < Number(special.chance || 0)) {
     const specialRecord = makeSpecialRecord(banner);
@@ -694,7 +694,7 @@ function wishOnce(banner, seenThisRoll = null) {
   const people = bannerPeople(banner);
   if (!people.length) return null;
   const person = people[Math.floor(Math.random() * people.length)];
-  const quality = rollQuality();
+  const quality = forceQuality ? { ...qualityFor(forceQuality) } : rollQuality();
   const candidates = resolvePhotoCandidates(person, quality.key);
   const record = makeRecord(person, state.wishCount + 1, {
     quality,
@@ -726,7 +726,9 @@ function doWish(count) {
   const results = [];
   const seenThisRoll = new Set();
   for (let i = 0; i < count; i += 1) {
-    const record = wishOnce(banner, seenThisRoll);
+    // 十连保底：前 9 抽都没出 4★/5★ 时，第 10 抽强制 4★（原神规则）
+    const needGuarantee = count >= 10 && i === count - 1 && !results.some((item) => starCount(item) >= 4);
+    const record = wishOnce(banner, seenThisRoll, needGuarantee ? "four" : null);
     if (record) results.push(record);
   }
   state.wishCount += 1;
@@ -758,7 +760,20 @@ function setVideoBuffer(percent) {
   if (el.videoBufferPct) el.videoBufferPct.textContent = `${Math.round(Math.max(0, Math.min(100, percent)))}%`;
 }
 
-const ANIM_CACHE = "rollcall-genshin-anim-v1";
+const ANIM_CACHE = "rollcall-genshin-anim-v2";
+
+async function purgeOldAnimCaches() {
+  try {
+    const names = await caches.keys();
+    await Promise.all(
+      names
+        .filter((name) => name.startsWith("rollcall-genshin-anim-") && name !== ANIM_CACHE)
+        .map((name) => caches.delete(name)),
+    );
+  } catch {
+    // 清理失败不影响运行
+  }
+}
 
 async function openAnimCache() {
   try {
@@ -783,7 +798,9 @@ function rememberedAnimSource() {
 
 function rememberAnimSource(url) {
   try {
-    localStorage.setItem(ANIM_SOURCE_KEY, url);
+    // 只记到 /anim/ 之前的镜像前缀，这样才能跨文件复用
+    const prefix = /^(.*?\/anim\/)/.exec(String(url));
+    localStorage.setItem(ANIM_SOURCE_KEY, prefix ? prefix[1] : url);
   } catch {
     // 忽略存储失败
   }
@@ -822,33 +839,42 @@ async function probeSourceSpeed(url, bytes = 262144, timeout = 7000) {
   }
 }
 
-let animSourceRankPromise = null;
+let animMirrorOrderPromise = null;
 
-function rankAnimSources(film) {
-  if (animSourceRankPromise) return animSourceRankPromise;
-  animSourceRankPromise = (async () => {
-    const sources = animSources(film);
-    if (sources.length <= 1) return sources;
-    const remembered = rememberedAnimSource();
+// 只对「镜像优先级」探测一次（用固定代表文件）。
+// 注意：绝不能把某个 film 的 URL 列表缓存给所有 film —— 那会让所有视频都下载成同一个文件。
+function probeMirrorOrder() {
+  if (animMirrorOrderPromise) return animMirrorOrderPromise;
+  animMirrorOrderPromise = (async () => {
+    const probeFilm = "4star-multi.mp4";
+    const sources = animSources(probeFilm);
+    if (sources.length <= 1) return [];
     const scored = await Promise.all(
-      sources.map(async (url, index) => ({
-        url,
-        index,
-        speed: await probeSourceSpeed(url),
-      })),
+      sources.map(async (url, index) => ({ index, speed: await probeSourceSpeed(url) })),
     );
     const usable = scored.filter((item) => item.speed > 0);
-    if (!usable.length) return sources;
-    usable.sort((a, b) => {
-      if (a.url === remembered) return -1;
-      if (b.url === remembered) return 1;
-      return b.speed - a.speed || a.index - b.index;
-    });
-    const ranked = usable.map((item) => item.url);
-    const rest = sources.filter((url) => !ranked.includes(url));
-    return [...ranked, ...rest];
-  })().catch(() => animSources(film));
-  return animSourceRankPromise;
+    if (!usable.length) return [];
+    usable.sort((a, b) => b.speed - a.speed || a.index - b.index);
+    return usable.map((item) => item.index);
+  })().catch(() => []);
+  return animMirrorOrderPromise;
+}
+
+async function rankAnimSources(film) {
+  const sources = animSources(film);
+  if (sources.length <= 1) return sources;
+  const order = await probeMirrorOrder();
+  if (!order || !order.length) return sources;
+  const remembered = rememberedAnimSource();
+  const ranked = [];
+  for (const index of order) {
+    const url = sources[index];
+    if (!url) continue;
+    if (remembered && url.startsWith(remembered)) ranked.unshift(url);
+    else ranked.push(url);
+  }
+  const rest = sources.filter((url) => !ranked.includes(url));
+  return [...ranked, ...rest];
 }
 
 async function bufferVideoBlob(url, onProgress, timeout = 300000) {
@@ -1925,6 +1951,7 @@ async function init() {
   }
   setLoading(100, "");
   setTimeout(() => el.loadingScreen.classList.add("hide"), 650);
+  void purgeOldAnimCaches();
   void probeLibrary();
   preloadSfx();
   setMuted(isMuted());
@@ -1974,6 +2001,11 @@ window.__wishroll = {
   lastFilm: () => state.lastFilm || "",
 };
 init();
+
+
+
+
+
 
 
 

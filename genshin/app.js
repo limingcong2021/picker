@@ -786,7 +786,7 @@ async function openAnimCache() {
 
 const ANIM_SOURCE_KEY = "rollcall-genshin:anim-source";
 const ANIM_MIN_SPEED = 40000;
-const ANIM_SLOW_WINDOW = 5000;
+const ANIM_SLOW_WINDOW = 4000;
 
 function rememberedAnimSource() {
   try {
@@ -846,11 +846,11 @@ let animMirrorOrderPromise = null;
 function probeMirrorOrder() {
   if (animMirrorOrderPromise) return animMirrorOrderPromise;
   animMirrorOrderPromise = (async () => {
-    const probeFilm = "4star-multi.mp4";
-    const sources = animSources(probeFilm);
-    if (sources.length <= 1) return [];
+    // 第 0 项是站点自托管的同源地址，不参与镜像测速
+    const probe = animSources("4star-multi.mp4").slice(1);
+    if (!probe.length) return [];
     const scored = await Promise.all(
-      sources.map(async (url, index) => ({ index, speed: await probeSourceSpeed(url) })),
+      probe.map(async (url, index) => ({ index, speed: await probeSourceSpeed(url) })),
     );
     const usable = scored.filter((item) => item.speed > 0);
     if (!usable.length) return [];
@@ -861,23 +861,26 @@ function probeMirrorOrder() {
 }
 
 async function rankAnimSources(film) {
-  const sources = animSources(film);
-  if (sources.length <= 1) return sources;
+  const all = animSources(film);
+  if (all.length <= 1) return all;
+  const local = all[0];
+  const mirrors = all.slice(1);
   const order = await probeMirrorOrder();
-  if (!order || !order.length) return sources;
+  if (!order || !order.length) return all;
   const remembered = rememberedAnimSource();
   const ranked = [];
   for (const index of order) {
-    const url = sources[index];
+    const url = mirrors[index];
     if (!url) continue;
     if (remembered && url.startsWith(remembered)) ranked.unshift(url);
     else ranked.push(url);
   }
-  const rest = sources.filter((url) => !ranked.includes(url));
-  return [...ranked, ...rest];
+  const tail = mirrors.filter((url) => !ranked.includes(url));
+  // 同源地址永远第一：站点本身就托管着这些视频，比任何镜像都快且不需要跨域。
+  return [local, ...ranked, ...tail];
 }
 
-async function bufferVideoBlob(url, onProgress, timeout = 300000) {
+async function bufferVideoBlob(url, onProgress, timeout = 90000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   const started = performance.now();
@@ -2001,6 +2004,7 @@ window.__wishroll = {
   lastFilm: () => state.lastFilm || "",
 };
 init();
+
 
 
 

@@ -1208,9 +1208,12 @@ function startReveal(results) {
 
   // 六星：流星结束后追加播放「熊大」出金 CG，播完再进入立绘。
   const playSixCg = async () => {
-    const cgFilm = "six-single.mp4";
     try {
-      const cgUrl = animCache.get(cgFilm) || (await loadAnimFilm(cgFilm));
+      // 优先用共享素材库里的角色 CG（29-1 的 cg/6star/熊大.mp4），本地 six-single.mp4 只作兜底
+      const source = await resolveSixCgSource();
+      const cgUrl = source.kind === "remote"
+        ? source.url
+        : animCache.get(source.film) || (await loadAnimFilm(source.film));
       if (settled) return;
       el.meteorVideo.src = cgUrl;
       el.meteorVideo.currentTime = 0;
@@ -1460,6 +1463,50 @@ function playSfx(name, volume = 0.6) {
   } catch {
     // 音效失败不影响动画
   }
+}
+
+// 六星角色 CG 优先从共享素材库（29-1）拉取，本地 anim/six-single.mp4 仅作兜底。
+// 约定：29-1 仓库里放 cg/6star/熊大.mp4（或通用 cg/6star.mp4）。
+function probeMediaUrl(url, timeout = 7000) {
+  return new Promise((resolve) => {
+    const video = document.createElement("video");
+    let done = false;
+    const stop = (ok) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      video.removeAttribute("src");
+      resolve(ok);
+    };
+    const timer = setTimeout(() => stop(false), timeout);
+    video.preload = "metadata";
+    video.muted = true;
+    video.onloadedmetadata = () => stop(true);
+    video.onerror = () => stop(false);
+    video.src = url;
+  });
+}
+
+let sixCgCache = null;
+
+async function resolveSixCgSource() {
+  if (sixCgCache) return sixCgCache;
+  if (libraryUsable() === true) {
+    const name = encodeURIComponent(SIX_STAR_PERSON.name);
+    const candidates = libraryUrls([
+      `${ASSET_LIBRARY.cgDir}/6star/${name}.mp4`,
+      `${ASSET_LIBRARY.cgDir}/6star/${SIX_STAR_PERSON.name}.mp4`,
+      `${ASSET_LIBRARY.cgDir}/6star.mp4`,
+    ]);
+    for (const url of candidates) {
+      if (await probeMediaUrl(url)) {
+        sixCgCache = { kind: "remote", url };
+        return sixCgCache;
+      }
+    }
+  }
+  sixCgCache = { kind: "local", film: "six-single.mp4" };
+  return sixCgCache;
 }
 
 async function applySpecialCg(record) {
@@ -2114,6 +2161,8 @@ window.__wishroll = {
   lastFilm: () => state.lastFilm || "",
 };
 init();
+
+
 
 
 

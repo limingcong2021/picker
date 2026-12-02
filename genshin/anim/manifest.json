@@ -4,7 +4,9 @@
     "4star-single.mp4",
     "4star-multi.mp4",
     "5star-single.mp4",
-    "5star-multi.mp4"
+    "5star-multi.mp4",
+    "six-single.mp4",
+    "capture-dawn.mp4"
   ],
-  "note": "来自 6DDUU6/genshin-impact-picker 的 static/videos；放入对应文件后自动启用原版流星视频。"
+  "note": "six-single = 熊大出金 CG（B站 BV1o5htzvEUU 0-14.55s，720p）；capture-dawn = 捕获黎明隐藏流星（BV18dtseSEhC）。"
 }

@@ -25,6 +25,7 @@ export const QUALITIES = [
   { key: "three", label: "3★", short: "3★", color: "#6e9bd8", glow: "rgba(110, 155, 216, 0.3)", weight: 0 },
   { key: "four", label: "4★", short: "4★", color: "#b184f5", glow: "rgba(177, 132, 245, 0.34)", weight: 0 },
   { key: "five", label: "5★", short: "5★", color: "#f0c15a", glow: "rgba(240, 193, 90, 0.4)", weight: 0 },
+  { key: "six", label: "6★", short: "6★", color: "#ff8a3d", glow: "rgba(255, 138, 61, 0.5)", weight: 0 },
   { key: "special", label: "特殊", short: "★", color: "#e8c75a", glow: "rgba(232, 199, 90, 0.4)", weight: 0 },
 ];
 
@@ -157,3 +158,4 @@ export function formatTime(timestamp) {
     return "";
   }
 }
+

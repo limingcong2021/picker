@@ -159,6 +159,8 @@ const defaultState = () => ({
   },
   bannerId: "grade",
   pity: { five: 0, four: 0 },
+  fiveTotal: 0,
+  sixArmed: false,
   wishCount: 0,
   history: [],
   inventoryFilter: "all",
@@ -634,17 +636,48 @@ function openWish(bannerId) {
   showScreen(el.wishScreen);
 }
 
+// 出满这么多个五星之后，下一次"完整保底"（第 90 抽）会变成六星。
+const SIX_ARM_AFTER_FIVE = 5;
+const SOFT_PITY_START = 73; // 第 74 抽进入软保底（提前金区间）
+
+// 原神软保底曲线：73 抽以内 0.6%，74→90 抽线性递增到 100%
+function fiveRateForPity(pityIndex, hardPity, base) {
+  if (pityIndex + 1 >= hardPity) return 1;
+  if (pityIndex < SOFT_PITY_START) return base;
+  const span = Math.max(1, hardPity - 1 - SOFT_PITY_START);
+  const progress = (pityIndex - SOFT_PITY_START) / span;
+  return Math.min(1, base + (1 - base) * progress);
+}
+
 function rollQuality() {
   const rates = state.config.rates || { five: 0.006, four: 0.051 };
   const pity = state.config.pity || { five: 90, four: 10 };
   state.pity.five += 1;
   state.pity.four += 1;
   let key = "three";
-  if (state.pity.five >= pity.five || Math.random() < Number(rates.five)) key = "five";
+  const fiveChance = fiveRateForPity(state.pity.five - 1, pity.five, Number(rates.five));
+  if (state.pity.five >= pity.five || Math.random() < fiveChance) key = "five";
   else if (state.pity.four >= pity.four || Math.random() < Number(rates.four)) key = "four";
   if (key === "five") {
+    // 本次是否为硬保底触发（第 90 抽）
+    const hardPity = state.pity.five >= pity.five;
     state.pity.five = 0;
     state.pity.four = 0;
+    if (state.sixArmed) {
+      // 已进入六星期：只有走满一次完整保底才升格，提前金仍是五星
+      if (hardPity) {
+        key = "six";
+        state.sixArmed = false;
+        state.fiveTotal = 0;
+      }
+    } else {
+      state.fiveTotal = Number(state.fiveTotal || 0) + 1;
+      if (state.fiveTotal >= SIX_ARM_AFTER_FIVE) {
+        // 出满 5 个五星：进入六星期，等待下一个完整保底
+        state.sixArmed = true;
+        state.fiveTotal = 0;
+      }
+    }
   } else if (key === "four") {
     state.pity.four = 0;
   }
@@ -684,6 +717,23 @@ function randomElement() {
   return ELEMENTS[Math.floor(Math.random() * ELEMENTS.length)];
 }
 
+// 一个卡池是否属于 2 班（熊大只在这个池子里出现）
+function isClassTwoBanner(banner) {
+  if (!banner) return false;
+  if (banner.id === "class-2") return true;
+  // 注意不能用 /2班/ 宽松匹配，否则"12班"会被误判成 2 班
+  return /^2班/.test(String(banner.label || ""));
+}
+
+// 六星隐藏角色「熊大」：2 班的隐藏角色，不参与普通随机，只在六星保底触发时出现。
+const SIX_STAR_PERSON = {
+  name: "熊大",
+  class: "2班",
+  photos: {},
+  photo: "",
+  hidden: true,
+};
+
 function wishOnce(banner, seenThisRoll = null, forceQuality = null) {
   const special = specialConfig();
   if (special.enabled && Math.random() < Number(special.chance || 0)) {
@@ -693,8 +743,20 @@ function wishOnce(banner, seenThisRoll = null, forceQuality = null) {
   }
   const people = bannerPeople(banner);
   if (!people.length) return null;
-  const person = people[Math.floor(Math.random() * people.length)];
   const quality = forceQuality ? { ...qualityFor(forceQuality) } : rollQuality();
+  // 六星只属于 2 班：若不是 2 班卡池，把升格退回五星，避免熊大跑到别的班级里。
+  if (quality.key === "six" && !isClassTwoBanner(banner)) {
+    const fallback = qualityFor("five");
+    quality.key = fallback.key;
+    quality.label = fallback.label;
+    quality.short = fallback.short;
+    quality.color = fallback.color;
+    quality.glow = fallback.glow;
+  }
+  const isSix = quality.key === "six";
+  const person = isSix
+    ? SIX_STAR_PERSON
+    : people[Math.floor(Math.random() * people.length)];
   const candidates = resolvePhotoCandidates(person, quality.key);
   const record = makeRecord(person, state.wishCount + 1, {
     quality,
@@ -705,11 +767,12 @@ function wishOnce(banner, seenThisRoll = null, forceQuality = null) {
     isNew: true,
   });
   record.element = randomElement();
+  record.hidden = Boolean(person.hidden);
   const key = `${record.name}#${record.quality}`;
   const seen = state.history.some((item) => `${item.name}#${item.quality}` === key)
     || Boolean(seenThisRoll && seenThisRoll.has(key));
   if (seenThisRoll) seenThisRoll.add(key);
-  const stars = record.quality === "five" || record.quality === "special" ? 5 : record.quality === "four" ? 4 : 3;
+  const stars = record.quality === "six" ? 6 : record.quality === "five" || record.quality === "special" ? 5 : record.quality === "four" ? 4 : 3;
   record.duplicate = seen;
   record.starglitter = stars >= 5 ? 10 : stars === 4 ? 2 : 1;
   return record;
@@ -750,6 +813,7 @@ let animQueue = [];
 let animQueuePos = 0;
 
 function starCount(record) {
+  if (record.quality === "six") return 6;
   if (record.quality === "five" || record.quality === "special") return 5;
   if (record.quality === "four") return 4;
   return 3;
@@ -1120,7 +1184,13 @@ function startReveal(results) {
   };
   const highest = Math.max(...results.map(starCount));
   const single = results.length === 1;
-  const wanted = `${highest}star-${single ? "single" : "multi"}.mp4`;
+  const hasSix = results.some((record) => record.quality === "six");
+  const fivePlus = results.filter((record) => starCount(record) >= 5).length;
+  // 「捕获黎明」隐藏流星：同一次抽卡出现 ≥2 个五星，或直接抽到六星时替换普通流星。
+  const useDawn = hasSix || fivePlus >= 2;
+  const wanted = useDawn
+    ? "capture-dawn.mp4"
+    : `${highest}star-${single ? "single" : "multi"}.mp4`;
   let film = wanted;
   let cachedUrl = animCache.get(film);
   if (!cachedUrl) {
@@ -1134,6 +1204,46 @@ function startReveal(results) {
     animProgressSink = null;
     el.wishAnimation.classList.remove("buffering");
     showSplash(animRevealIndex);
+  };
+
+  // 六星：流星结束后追加播放「熊大」出金 CG，播完再进入立绘。
+  const playSixCg = async () => {
+    const cgFilm = "six-single.mp4";
+    try {
+      const cgUrl = animCache.get(cgFilm) || (await loadAnimFilm(cgFilm));
+      if (settled) return;
+      el.meteorVideo.src = cgUrl;
+      el.meteorVideo.currentTime = 0;
+      el.meteorVideo.onended = null;
+      el.meteorVideo.onerror = null;
+      el.meteorVideo.muted = false;
+      el.meteorVideo.volume = 0.85;
+      await new Promise((resolve) => {
+        let done = false;
+        const stop = () => {
+          if (done) return;
+          done = true;
+          el.meteorVideo.onended = null;
+          el.meteorVideo.onerror = null;
+          resolve();
+        };
+        el.meteorVideo.onended = stop;
+        el.meteorVideo.onerror = stop;
+        setTimeout(stop, 22000);
+        el.meteorVideo.play().catch(stop);
+      });
+    } catch (err) {
+      console.warn("six-star cg failed", err);
+    }
+  };
+
+  const afterMeteor = () => {
+    if (settled) return;
+    if (hasSix) {
+      playSixCg().finally(finish);
+    } else {
+      finish();
+    }
   };
   fetch("./anim/manifest.json", { cache: "no-store" })
     .then((res) => (res.ok ? res.json() : { videos: [] }))
@@ -1162,8 +1272,8 @@ function startReveal(results) {
         state.lastFilm = film;
         el.meteorVideo.src = objectUrl;
         el.meteorVideo.currentTime = 0;
-        el.meteorVideo.onended = finish;
-        el.meteorVideo.onerror = finish;
+        el.meteorVideo.onended = afterMeteor;
+        el.meteorVideo.onerror = afterMeteor;
         await waitForCanPlay(el.meteorVideo);
         if (settled) return;
         // 流星视频自带音轨：优先带声音播放，被自动播放策略拒绝时回退静音（动画不受影响）。
@@ -1173,7 +1283,7 @@ function startReveal(results) {
           await el.meteorVideo.play();
         } catch {
           el.meteorVideo.muted = true;
-          await el.meteorVideo.play().catch(finish);
+          await el.meteorVideo.play().catch(afterMeteor);
         }
         if (!settled) {
           el.wishAnimation.classList.remove("buffering");
@@ -2004,6 +2114,12 @@ window.__wishroll = {
   lastFilm: () => state.lastFilm || "",
 };
 init();
+
+
+
+
+
+
 
 
 

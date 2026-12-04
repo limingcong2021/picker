@@ -1,0 +1,23 @@
+# Cloudflare Pages 静态资源排除清单
+# pages_build_output_dir = "." 会把仓库根目录当站点发布，
+# 这里排除不该公开的开发文件（functions/ 由 Pages 单独识别，无需在此列出）。
+
+.git/
+.github/
+desktop/
+scripts/
+review/
+shots/
+node_modules/
+
+# 开发用文档与配置
+wrangler.toml
+.gitignore
+.nojekyll
+README.md
+PERF-REPORT.md
+
+# 环境变量文件（双保险，正常也不该提交）
+.env
+.env.*
+.dev.vars

@@ -365,6 +365,44 @@ async function probeLibrary() {
   return false;
 }
 
+// 私有素材代理（Cloudflare Pages Functions）：
+// 照片必须经 /api/github/... 且通过来源校验才拿得到，直接访问链接会被拒绝。
+function proxyAssetUrl(path) {
+  return `./api/github/${String(path).replace(/^\/+/, "")}`;
+}
+
+// 私有素材代理只在真正具备 Cloudflare Functions 的环境启用。
+// 启动时探测一次：404 说明是纯静态托管（GitHub Pages / 本地），不启用，
+// 否则每张照片都会先撞一次 404。
+let proxyReady = false;
+let proxyProbed = false;
+async function probeProxy() {
+  if (proxyProbed) return proxyReady;
+  proxyProbed = true;
+  try {
+    const res = await fetch("./api/github/cg/__probe__.webp", { cache: "no-store" });
+    // 探测一个必然不存在的文件：
+    //   404 = 代理接通且能问到上游（素材源可用）→ 启用
+    //   200 = 意外命中，也按可用处理
+    //   503 = 代理在但没有配置 token（本地 server.mjs / CF 未配环境变量）→ 不启用
+    //   其它 = 不启用
+    proxyReady = res.status === 404 || res.status === 200;
+  } catch {
+    proxyReady = false;
+  }
+  return proxyReady;
+}
+
+function proxyEnabled() {
+  return proxyReady;
+}
+
+function proxyPhotoCandidates(person, pattern) {
+  if (!person || !proxyEnabled()) return [];
+  const file = fillPattern(person, pattern || "{class}/{name}.jpg");
+  return [proxyAssetUrl(`photos/${file}`)];
+}
+
 function libraryPhotoCandidates(person, pattern) {
   if (libraryUsable() !== true || !person) return [];
   const file = fillPattern(person, pattern || "{class}/{name}.jpg");
@@ -445,6 +483,7 @@ function resolvePhotoCandidates(person, quality = "three") {
     }
   }
   if (person?.photo) candidates.push(person.photo);
+  for (const url of proxyPhotoCandidates(person, pattern)) candidates.push(url);
   for (const url of libraryPhotoCandidates(person, pattern)) candidates.push(url);
   if (manualBase) {
     const url = buildPhotoUrl(person, pattern, manualBase);
@@ -2111,6 +2150,8 @@ async function init() {
   }
   setLoading(100, "");
   setTimeout(() => el.loadingScreen.classList.add("hide"), 650);
+  // 探测有上限地等待：拿不到结论就按"不可用"处理，不拖慢启动
+  await Promise.race([probeProxy(), new Promise((resolve) => setTimeout(resolve, 2000))]);
   void purgeOldAnimCaches();
   void probeLibrary();
   preloadSfx();
@@ -2161,6 +2202,11 @@ window.__wishroll = {
   lastFilm: () => state.lastFilm || "",
 };
 init();
+
+
+
+
+
 
 
 

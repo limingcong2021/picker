@@ -4,3 +4,5 @@ shots/
 *.zip
 .env
 .DS_Store
+
+.wrangler/

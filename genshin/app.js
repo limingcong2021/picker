@@ -522,11 +522,113 @@ window.__photoFallback = (img) => {
   }
 };
 
+// ===== 照片加密（AES-256-GCM）=====
+// 与 scripts/encrypt-photos.mjs 保持一致的口令与盐；改了要两边同步。
+const PHOTO_PASSPHRASE = "rollcall-photo-2029";
+const PHOTO_SALT = "rollcall-photo-salt-v1";
+const PHOTO_PBKDF2_ITER = 150000;
+
+let photoKeyPromise = null;
+function photoCryptoKey() {
+  if (!photoKeyPromise) {
+    photoKeyPromise = (async () => {
+      if (!globalThis.crypto?.subtle) return null;
+      const enc = new TextEncoder();
+      const base = await crypto.subtle.importKey(
+        "raw",
+        enc.encode(PHOTO_PASSPHRASE),
+        "PBKDF2",
+        false,
+        ["deriveKey"],
+      );
+      return crypto.subtle.deriveKey(
+        {
+          name: "PBKDF2",
+          salt: enc.encode(PHOTO_SALT),
+          iterations: PHOTO_PBKDF2_ITER,
+          hash: "SHA-256",
+        },
+        base,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["decrypt"],
+      );
+    })().catch(() => null);
+  }
+  return photoKeyPromise;
+}
+
+const decryptedPhotoCache = new Map();
+
+async function decryptPhoto(url) {
+  if (decryptedPhotoCache.has(url)) return decryptedPhotoCache.get(url);
+  const task = (async () => {
+    try {
+      const key = await photoCryptoKey();
+      if (!key) return "";
+      const res = await fetch(url, { cache: "force-cache" });
+      if (!res.ok) return "";
+      const buf = await res.arrayBuffer();
+      if (buf.byteLength <= 12) return "";
+      const iv = buf.slice(0, 12);
+      const body = buf.slice(12);
+      const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, body);
+      return URL.createObjectURL(new Blob([plain]));
+    } catch {
+      return "";
+    }
+  })();
+  decryptedPhotoCache.set(url, task);
+  return task;
+}
+
+// 加密照片的候选路径：素材库里以 .enc 结尾存放
+function encryptedPhotoCandidates(person, pattern) {
+  if (!person || libraryUsable() !== true) return [];
+  const file = fillPattern(person, pattern || "{class}/{name}.jpg");
+  return libraryUrls([`${ASSET_LIBRARY.photoDir}/${file}.enc`]);
+}
+
+// 把页面上标记了 data-enc 的 img 逐个解密替换
+async function hydrateEncryptedImages(root = document) {
+  const nodes = Array.from(root.querySelectorAll("img[data-enc]")).filter(
+    (img) => !img.dataset.encBusy,
+  );
+  for (const img of nodes) {
+    img.dataset.encBusy = "1";
+    let candidates = [];
+    try {
+      candidates = JSON.parse(img.dataset.enc || "[]");
+    } catch {
+      candidates = [];
+    }
+    let src = "";
+    for (const url of candidates) {
+      src = await decryptPhoto(url);
+      if (src) break;
+    }
+    if (src) {
+      img.src = src;
+      img.classList.remove("enc-pending");
+    } else {
+      img.classList.add("enc-failed");
+      img.removeAttribute("data-enc");
+    }
+  }
+}
+
 function photoMarkup(person, className = "photo", quality = "three") {
   const candidates = resolvePhotoCandidates(person, quality);
   const src = candidates[0] || "";
-  if (!src) return `<span class="fallback">${escapeHtml(initials(person.name))}</span>`;
-  return `<img class="${className}" src="${escapeHtml(src)}" data-fallbacks="${escapeHtml(JSON.stringify(candidates.slice(1)))}" alt="" onerror="window.__photoFallback(this)" />`;
+  if (src) {
+    return `<img class="${className}" src="${escapeHtml(src)}" data-fallbacks="${escapeHtml(JSON.stringify(candidates.slice(1)))}" alt="" onerror="window.__photoFallback(this)" />`;
+  }
+  // 没有明文来源时，尝试素材库里的加密照片（.enc）：先占位，渲染后再解密填充
+  const encrypted = encryptedPhotoCandidates(person, quality);
+  if (encrypted.length) {
+    return `<img class="${className} enc-pending" data-enc="${escapeHtml(JSON.stringify(encrypted))}" alt="" />`;
+  }
+  return `<span class="fallback">${escapeHtml(initials(person.name))}</span>`;
 }
 
 async function probeMirror(url) {
@@ -1650,6 +1752,7 @@ function advanceReveal() {
 }
 
 function showResults(results) {
+  setTimeout(() => { void hydrateEncryptedImages(el.resultGrid || document); }, 60);
   const ordered = results
     .map((record, index) => ({ record, index }))
     .sort((a, b) => starCount(b.record) - starCount(a.record) || a.index - b.index)
@@ -2130,6 +2233,9 @@ async function init() {
   await wait(420);
   bind();
   renderBanners();
+  installImageGuards();
+  installWatermark();
+  void hydrateEncryptedImages();
   renderInventory();
   openWish(state.bannerId || "grade");
   setLoading(84, "");
@@ -2247,3 +2353,28 @@ init();
 
 
 
+
+
+
+// ===== 照片防下载（表层加固）=====
+// 注意：这些只能挡住普通用户，截图/开发者工具仍然绕得过。
+function installImageGuards() {
+  document.addEventListener("contextmenu", (event) => {
+    const target = event.target;
+    if (target instanceof HTMLImageElement) event.preventDefault();
+  });
+  document.addEventListener("dragstart", (event) => {
+    const target = event.target;
+    if (target instanceof HTMLImageElement) event.preventDefault();
+  });
+}
+
+// 动态水印：叠加极淡的站点标识，泄露截图可追溯来源
+function installWatermark() {
+  if (document.getElementById("photoWatermark")) return;
+  const layer = document.createElement("div");
+  layer.id = "photoWatermark";
+  layer.setAttribute("aria-hidden", "true");
+  layer.textContent = "";
+  document.body.appendChild(layer);
+}

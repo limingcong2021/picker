@@ -2276,3 +2276,22 @@ h1, h2, h3, .b-title, .wish-title h1, .inv-head h1, .result-head h1 {
   background: radial-gradient(circle, rgba(255, 138, 61, 0.45), transparent 65%);
 }
 .anim-splash.star6 .anim-ring { border-color: #ff8a3d; }
+
+/* ===== 加密照片占位与防盗 ===== */
+img.enc-pending {
+  background: linear-gradient(135deg, rgba(120, 150, 190, 0.18), rgba(60, 80, 110, 0.12));
+  min-height: 1px;
+}
+img.enc-failed {
+  visibility: hidden;
+}
+/* 禁止长按/拖拽保存（普通用户手段，非绝对防护） */
+img,
+.featured-photo,
+.banner-avatar,
+.result-fallback {
+  -webkit-user-drag: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  pointer-events: auto;
+}
